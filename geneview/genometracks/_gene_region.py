@@ -7,9 +7,14 @@ Displays gene structures with multiple drawing styles:
 - Backbone line from transcript start to end
 - Coding exons (CDS) as thick solid blocks
 - UTRs as thinner blocks (~half CDS height)
-- Stepped polygons for CDS/UTR transitions within an exon block
+- CDS/UTR steps at block junctions (thick CDS meets thin UTR)
 - Introns as thin horizontal connecting lines with directional chevron arrows
-- Gene labels positioned to the LEFT of the transcript
+- Tiny exons widened to ``min_exon_fraction`` of the view so they stay visible
+- Single-exon genes (or genes whose introns are too narrow for chevrons) get
+  their most downstream exon box tapered into an arrow so direction is always
+  readable (LocusZoom convention)
+- Gene labels positioned to the LEFT of the transcript (or centered below the
+  gene span with ``label_position="below"``)
 
 **flybase style**:
 - Backbone line from transcript start to end
@@ -121,7 +126,13 @@ class GeneRegionTrack(StackedTrack):
         Additional display parameters. Supports pyGenomeTracks-style params:
         ``color_utr``, ``color_backbone``, ``color_arrow``, ``height_utr``,
         ``height_intron``, ``arrow_interval``, ``arrowhead_fraction``,
-        ``arrowhead_included``, ``arrow_length``.
+        ``arrowhead_included``, ``arrow_length``.  Gene-body readability
+        params: ``min_exon_fraction`` (minimum exon box width as a fraction
+        of the view span, default 0.006; 0 disables), ``footprint_stacking``
+        (stack by rendered footprint -- widened boxes and label width --
+        instead of raw intervals, default False), ``label_position``
+        (``"left"`` default, or ``"below"`` for LocusZoom-style labels
+        centered under the gene span with collision nudging and leaders).
 
     Examples
     --------
@@ -179,6 +190,10 @@ class GeneRegionTrack(StackedTrack):
             "arrowhead_fraction": 0.004,     # arrowhead size as fraction of region span
             "arrowhead_included": False,     # whether arrow tip is at interval boundary
             "arrow_length": None,            # tssarrow: explicit arrow length in bp (None=auto)
+            # --- gene-body readability (LocusZoom-inspired) ---
+            "min_exon_fraction": 0.006,      # min exon box width, fraction of view span (0=off)
+            "footprint_stacking": False,     # stack by rendered footprint (boxes + labels)
+            "label_position": "left",        # "left" (UCSC) or "below" (centered under gene)
         }
         if display_params:
             dp.update(display_params)
@@ -240,9 +255,25 @@ class GeneRegionTrack(StackedTrack):
             group_starts = []
             group_ends = []
             group_keys = []
+            footprint = bool(self.get_param("footprint_stacking", False))
+            span = region.end - region.start
+            min_w = max(span * float(self.get_param("min_exon_fraction", 0.006) or 0), 1.0)
             for key, grp in groups:
-                group_starts.append(grp["start"].min())
-                group_ends.append(grp["end"].max())
+                g_start = grp["start"].min()
+                g_end = grp["end"].max()
+                if footprint:
+                    # Reserve the ground the gene actually prints on: its
+                    # (possibly widened) boxes and its label, so neighbours
+                    # sharing a row cannot overprint each other (LocusZoom).
+                    centre = (g_start + g_end) / 2.0
+                    half = max(g_end - g_start + 1, min_w) / 2.0
+                    label = self._resolve_label(grp) if self.show_id else None
+                    if label:
+                        half = max(half, len(label) * 0.007 * span / 2.0)
+                    g_start, g_end = centre - half, centre + half
+                    
+                group_starts.append(g_start)
+                group_ends.append(g_end)
                 group_keys.append(key)
 
             stacks = compute_stacking(
@@ -290,6 +321,8 @@ class GeneRegionTrack(StackedTrack):
         alpha = self.get_param("alpha", 1.0)
 
         # Draw by group (transcript)
+        label_position = self.get_param("label_position", "left")
+        below_specs = []
         if group_col and group_col in sub.columns:
             for group_key, grp in sub.groupby(group_col):
                 stack_row = group_to_stack[group_key]
@@ -300,10 +333,17 @@ class GeneRegionTrack(StackedTrack):
                 )
                 # Draw gene/transcript label
                 if self.show_id:
-                    self._draw_label(
-                        ax, grp, region, y_center, row_height,
-                        fontsize, fontcolor,
-                    )
+                    if label_position == "below":
+                        text = self._resolve_label(grp)
+                        if text is not None:
+                            anchor = (grp["start"].min() + grp["end"].max()) / 2.0
+                            below_specs.append((y_center, anchor, text))
+                    else:
+                        self._draw_label(ax, grp, region, y_center, row_height, fontsize, fontcolor)
+                        
+            if below_specs:
+                self._draw_labels_below(ax, below_specs, region, row_height, fontsize, fontcolor)
+                
         else:
             # No grouping - draw individual features
             for i, (idx, row) in enumerate(sub.iterrows()):
@@ -668,8 +708,12 @@ class GeneRegionTrack(StackedTrack):
         - Backbone line from transcript start to end (pyGenomeTracks)
         - CDS: thick solid blocks (no edge stroke by default)
         - UTR: thinner blocks (~half CDS height)
-        - Stepped polygons for CDS/UTR transitions within an exon block
+        - CDS/UTR steps at block junctions (thick CDS meets thin UTR)
         - Introns: thin horizontal connecting lines with directional chevron arrows
+        - Tiny exons widened to ``min_exon_fraction`` of the view span
+        - When no intron can carry a chevron (single exon, or introns too
+          narrow at this zoom), the most downstream exon box is tapered into
+          an arrow so the transcript direction stays readable (LocusZoom)
         """
         thick_frac = 0.7   # CDS
         thin_frac = 0.35   # UTR
@@ -677,20 +721,37 @@ class GeneRegionTrack(StackedTrack):
         positions = self._split_to_blocks(grp)
         if not positions:
             return
+        
+        positions = self._widen_positions(positions, region)
+        span = region.end - region.start
 
         # --- Step 1: Draw backbone line from transcript start to end ---
+        # True transcript bounds come from the full data: subset() drops
+        # rows outside the view, which would fake a transcript end at the
+        # last in-view exon (false taper arrow, backbone stopping mid-intron).
         tx_start = int(grp["start"].min())
         tx_end = int(grp["end"].max())
+        group_col = self._get_group_column(grp)
+        if group_col and group_col in grp.columns and self._data is not None:
+            key = grp[group_col].iloc[0]
+            full = self._data[(self._data[group_col] == key) & (self._data["chrom"] == region.chrom)]
+            if len(full) > 0:
+                tx_start = int(full["start"].min())
+                tx_end = int(full["end"].max())
+                
         color_backbone = self.get_param("color_backbone", None) or intron_color
         bx_start = max(tx_start, region.start)
         bx_end = min(tx_end, region.end)
+        backbone_line = None
         if bx_end > bx_start:
-            ax.plot([bx_start, bx_end], [y_center, y_center],
-                    color=color_backbone, linewidth=max(0.5, lwd),
-                    alpha=alpha, zorder=1)
+            backbone_line = ax.plot([bx_start, bx_end], [y_center, y_center],
+                                    color=color_backbone, linewidth=max(0.5, lwd),
+                                    alpha=alpha, zorder=1)[0]
 
-        # --- Step 2: Draw blocks with stepped polygons for CDS/UTR transitions ---
+        # --- Step 2: Draw exon blocks (thick CDS / thin UTR) ---
         last_block_end = None
+        drew_arrow = False
+        block_patches = []   # (start, end, feature_type, patch) in draw order
         for s, e, ft in positions:
             x_s = max(s, region.start)
             x_e = min(e, region.end)
@@ -708,87 +769,44 @@ class GeneRegionTrack(StackedTrack):
                             color=color_backbone, linewidth=max(0.5, lwd),
                             alpha=alpha, zorder=1)
                     if strand in ("+", "-"):
-                        self._draw_intron_arrows(
+                        drew_arrow |= self._draw_intron_arrows(
                             ax, gap_s, gap_e, y_center,
-                            row_height, strand, intron_color, lwd, alpha, region,
-                        )
+                            row_height, strand, intron_color, 
+                            lwd, alpha, region)
 
             is_utr = (ft == "UTR")
 
             if is_utr:
                 h = row_height * thin_frac
-                rect = mpatches.Rectangle(
+                patch = mpatches.Rectangle(
                     (x_s, y_center - h / 2), x_e - x_s, h,
                     facecolor=effective_utr, edgecolor=edge_color,
+                    linewidth=0, alpha=alpha, zorder=3
+                )
+                ax.add_patch(patch)
+            else:
+                # CDS: thick solid block.  CDS/UTR transitions always fall
+                # on block boundaries (both the GFF and BED12 paths split
+                # there), so the visual step is the junction with the
+                # neighbouring thin UTR block -- no in-block polygon needed.
+                patch = mpatches.Rectangle(
+                    (x_s, y_center - row_height * thick_frac / 2),
+                    x_e - x_s, row_height * thick_frac,
+                    facecolor=tx_color, edgecolor=edge_color,
                     linewidth=0, alpha=alpha, zorder=3,
                 )
-                ax.add_patch(rect)
-            else:
-                # CDS: check for stepped polygon (CDS/UTR transition within this block)
-                next_cds_start = None
-                prev_cds_end = None
-                for ns, ne, nft in positions:
-                    if nft == "UTR" and ns == e:
-                        next_cds_start = ns
-                    if nft == "UTR" and ne == s:
-                        prev_cds_end = ne
+                ax.add_patch(patch)
 
-                y_thick_top = y_center + row_height * thick_frac / 2
-                y_thick_bot = y_center - row_height * thick_frac / 2
-                y_thin_top = y_center + row_height * thin_frac / 2
-                y_thin_bot = y_center - row_height * thin_frac / 2
-
-                if next_cds_start is not None and prev_cds_end is not None:
-                    # CDS in middle with UTR on both sides: stepped polygon
-                    vertices = [
-                        (x_s, y_thin_top), (x_s, y_thin_bot),
-                        (x_s, y_thick_bot), (x_s, y_thick_top),
-                        (x_e, y_thick_top), (x_e, y_thick_bot),
-                        (x_e, y_thin_bot), (x_e, y_thin_top),
-                    ]
-                    poly = mpatches.Polygon(
-                        vertices, closed=True, fill=True,
-                        facecolor=tx_color, edgecolor="none",
-                        linewidth=0, alpha=alpha, zorder=3,
-                    )
-                    ax.add_patch(poly)
-                elif next_cds_start is not None:
-                    # CDS transitions to UTR at right end
-                    vertices = [
-                        (x_s, y_thick_top), (x_s, y_thick_bot),
-                        (x_e, y_thick_bot), (x_e, y_thin_bot),
-                        (x_e, y_thin_top), (x_e, y_thick_top),
-                    ]
-                    poly = mpatches.Polygon(
-                        vertices, closed=True, fill=True,
-                        facecolor=tx_color, edgecolor="none",
-                        linewidth=0, alpha=alpha, zorder=3,
-                    )
-                    ax.add_patch(poly)
-                elif prev_cds_end is not None:
-                    # UTR transitions to CDS at left end
-                    vertices = [
-                        (x_s, y_thin_top), (x_s, y_thick_top),
-                        (x_e, y_thick_top), (x_e, y_thick_bot),
-                        (x_e, y_thin_bot), (x_s, y_thin_bot),
-                    ]
-                    poly = mpatches.Polygon(
-                        vertices, closed=True, fill=True,
-                        facecolor=tx_color, edgecolor="none",
-                        linewidth=0, alpha=alpha, zorder=3,
-                    )
-                    ax.add_patch(poly)
-                else:
-                    # Pure CDS: simple thick rectangle
-                    rect = mpatches.Rectangle(
-                        (x_s, y_center - row_height * thick_frac / 2),
-                        x_e - x_s, row_height * thick_frac,
-                        facecolor=tx_color, edgecolor=edge_color,
-                        linewidth=0, alpha=alpha, zorder=3,
-                    )
-                    ax.add_patch(rect)
-
+            block_patches.append((s, e, ft, patch))
             last_block_end = e
+
+        # --- Step 2b: direction fallback when no intron chevron was drawn ---
+        if strand in ("+", "-") and not drew_arrow and block_patches:
+            self._taper_downstream_exon(
+                ax, block_patches, strand, region, y_center, row_height,
+                tx_color, effective_utr, alpha, backbone_line, 
+                tx_start, tx_end
+            )
 
         # --- Step 3: Draw exon annotation labels (if configured) ---
         if self.exon_annotation:
@@ -800,6 +818,126 @@ class GeneRegionTrack(StackedTrack):
                 feat = str(row.get("feature", "exon"))
                 h = row_height * (thin_frac if _is_thin_feature(feat) else thick_frac)
                 self._draw_exon_label(ax, row, x_start, x_end, y_center, h, region)
+
+    def _widen_positions(self, positions, region):
+        """Widen each exon to at least ``min_exon_fraction`` of the view span.
+
+        Tiny exons are sub-pixel at wide zooms and vanish.  Each exon is
+        widened around its true centre (LocusZoom convention).  Touching
+        blocks -- the CDS/UTR parts of one exon -- are widened together and
+        their internal boundaries kept at the same relative position, so the
+        stepped CDS/UTR shape is preserved.  Returns float ``(s, e, ft)``
+        tuples; ``min_exon_fraction=0`` disables widening.
+        """
+        frac = float(self.get_param("min_exon_fraction", 0.006) or 0)
+        if frac <= 0 or not positions:
+            return [(float(s), float(e), ft) for s, e, ft in positions]
+        
+        span = region.end - region.start
+        min_w = max(span * frac, 1.0)
+
+        # Group touching blocks into exon units (positions are start-sorted).
+        units = []
+        for s, e, ft in positions:
+            if units and s == units[-1][-1][1]:
+                units[-1].append((s, e, ft))
+            else:
+                units.append([(s, e, ft)])
+
+        out = []
+        for unit in units:
+            u_s, u_e = unit[0][0], unit[-1][1]
+            w = u_e - u_s
+            if w >= min_w:
+                out.extend((float(s), float(e), ft) for s, e, ft in unit)
+                continue
+            
+            new_s = (u_s + u_e) / 2.0 - min_w / 2.0
+            scale = min_w / w if w > 0 else 1.0
+            cursor = new_s
+            for i, (s, e, ft) in enumerate(unit):
+                if i == len(unit) - 1:
+                    out.append((cursor, new_s + min_w, ft))
+                else:
+                    seg = (e - s) * scale
+                    out.append((cursor, cursor + seg, ft))
+                    cursor += seg
+                    
+        return out
+
+    def _taper_downstream_exon(self, ax, block_patches, strand, region,
+                               y_center, row_height, tx_color, effective_utr,
+                               alpha, backbone_line, tx_start, tx_end):
+        """Point the most downstream exon box when no intron chevron was drawn.
+
+        A single-exon transcript, or one whose introns are too narrow at this
+        zoom, would otherwise carry no direction mark at all.  Following the
+        LocusZoom convention, the box the transcript ends in is tapered into
+        an arrow: its downstream part is cut at ``shoulder`` and a tip is
+        added at the box edge on the centre line.  The nose is a fixed share
+        of the view (2%) capped at 45% of the box so a widened tiny exon still
+        has a body to point from, and the backbone stops at the shoulder so
+        no stroke shows past the tip.
+
+        Skipped when the transcript continues beyond the view on its
+        downstream side: the boxed exon at the view edge is then not the
+        transcript's end, and an arrow there would claim a false terminus.
+        """
+        thick_frac = 0.7
+        thin_frac = 0.35
+        if strand == "+":
+            if tx_end > region.end:
+                return
+            idx = max(range(len(block_patches)), key=lambda i: block_patches[i][1])
+        else:
+            if tx_start < region.start:
+                return
+            idx = min(range(len(block_patches)), key=lambda i: block_patches[i][0])
+            
+        s, e, ft, patch = block_patches[idx]
+        span = region.end - region.start
+        nose = min(span * 0.02, (e - s) * 0.45)
+        if nose <= 0:
+            return
+
+        # Every block is a uniform-height box (CDS/UTR steps fall on block
+        # junctions), so the arrow body is just the box cut at the shoulder.
+        h_end = row_height * (thin_frac if ft == "UTR" else thick_frac)
+        color = effective_utr if ft == "UTR" else tx_color
+        x_s = max(s, region.start)
+        x_e = min(e, region.end)
+        if strand == "+":
+            tip = x_e
+            shoulder = tip - nose
+            body_s, body_e = x_s, shoulder
+        else:
+            tip = x_s
+            shoulder = tip + nose
+            body_s, body_e = shoulder, x_e
+            
+        nose_verts = [(shoulder, y_center - h_end / 2), 
+                      (tip, y_center),
+                      (shoulder, y_center + h_end / 2)]
+
+        patch.remove()
+        if body_e > body_s:
+            ax.add_patch(mpatches.Rectangle(
+                (body_s, y_center - h_end / 2), body_e - body_s, h_end,
+                facecolor=color, edgecolor="none",
+                linewidth=0, alpha=alpha, zorder=3,
+            ))
+            
+        ax.add_patch(mpatches.Polygon(
+            nose_verts, closed=True, facecolor=color, edgecolor="none",
+            linewidth=0, alpha=alpha, zorder=3,
+        ))
+        
+        if backbone_line is not None:
+            x0, x1 = backbone_line.get_xdata()
+            if strand == "+":
+                backbone_line.set_xdata([x0, min(x1, shoulder)])
+            else:
+                backbone_line.set_xdata([max(x0, shoulder), x1])
 
     # ------------------------------------------------------------------
     # pyGenomeTracks-style drawing helpers
@@ -1222,11 +1360,15 @@ class GeneRegionTrack(StackedTrack):
         ``row_height`` (y-data), and the horizontal extent is converted
         from that visual height through the axes' physical aspect ratio so
         the arrow keeps a proper ``>`` shape at any zoom level.
+
+        Returns True when at least one chevron was placed, False when the
+        intron is too narrow to hold one clear of the (possibly widened)
+        exon boxes -- the caller uses this to fall back to a tapered box.
         """
         span = region.end - region.start
         intron_width = x_end - x_start
         if intron_width < span * 0.002:
-            return
+            return False
 
         # Vertical half-height in y-data units: a small fraction of the row.
         half_h = row_height * 0.12
@@ -1248,13 +1390,21 @@ class GeneRegionTrack(StackedTrack):
             half_w = span * 0.0015
             step = span * 0.03
 
-        # Space arrows evenly along the intron, capped to avoid clutter
-        n_arrows = max(1, int(intron_width / max(step, half_w * 3)))
+        # Keep chevrons clear of the exon boxes on both sides; a gap that
+        # cannot hold one arrow with margin is skipped entirely.
+        margin = half_w * 1.5
+        gap_s = x_start + margin
+        gap_e = x_end - margin
+        if gap_e - gap_s < max(step * 0.5, half_w * 2):
+            return False
+
+        # Space arrows evenly along the usable gap, capped to avoid clutter
+        n_arrows = max(1, int((gap_e - gap_s) / max(step, half_w * 3)))
         n_arrows = min(n_arrows, 12)
 
         for i in range(1, n_arrows + 1):
             frac = i / (n_arrows + 1)
-            cx = x_start + (x_end - x_start) * frac
+            cx = gap_s + (gap_e - gap_s) * frac
 
             if strand == "+":
                 # points right: (x-w, y-h) -> (x+w, y) -> (x-w, y+h)
@@ -1277,6 +1427,8 @@ class GeneRegionTrack(StackedTrack):
                 linewidth=lwd * 0.75, alpha=alpha, zorder=2.5,
             )
             ax.add_patch(arrow)
+            
+        return True
 
     def _draw_exon_label(self, ax, row, x_start, x_end, y_center, h, region):
         """Draw a label on an exon based on the exon_annotation setting."""
@@ -1317,10 +1469,13 @@ class GeneRegionTrack(StackedTrack):
                     ha="center", va="bottom", fontsize=fontsize,
                     color=fontcolor, clip_on=True, zorder=5)
 
-    def _draw_label(self, ax, grp, region, y_center, row_height,
-                    fontsize, fontcolor):
-        """Draw a gene or transcript label (UCSC style: label to the LEFT)."""
-        # Handle transcript_annotation alias
+    def _resolve_label(self, grp):
+        """Return the gene/transcript label text for a transcript group.
+
+        Shared by the left/below label renderers and by footprint stacking
+        (which needs the label width before anything is drawn).  Returns
+        None when no label should be printed.
+        """
         effective_show_id = self.show_id
         if self.transcript_annotation is not None:
             if self.transcript_annotation == "symbol":
@@ -1329,42 +1484,45 @@ class GeneRegionTrack(StackedTrack):
                 effective_show_id = self.transcript_annotation
 
         if effective_show_id == "gene":
-            for col in ["gene_name", "gene", "gene_id", "symbol"]:
-                if col in grp.columns:
-                    label = grp[col].iloc[0]
-                    if pd.notna(label) and label != "unknown":
-                        break
-            else:
-                return
+            cols = ["gene_name", "gene", "gene_id", "symbol"]
+            skip_unknown = True
         elif effective_show_id == "transcript":
-            for col in ["transcript_id", "transcript"]:
-                if col in grp.columns:
-                    label = grp[col].iloc[0]
-                    if pd.notna(label):
-                        break
-            else:
-                return
+            cols = ["transcript_id", "transcript"]
+            skip_unknown = False
         elif effective_show_id == "symbol":
-            # Use gene_name instead of gene_id
-            for col in ["gene_name", "symbol", "gene"]:
-                if col in grp.columns:
-                    label = grp[col].iloc[0]
-                    if pd.notna(label):
-                        break
-            else:
-                return
-        elif effective_show_id == "exon":
-            return  # Exon labels handled by exon_annotation
+            cols = ["gene_name", "symbol", "gene"]
+            skip_unknown = False
         else:
-            return
+            return None   # 'exon' labels handled by exon_annotation
+
+        label = None
+        for col in cols:
+            if col in grp.columns:
+                value = grp[col].iloc[0]
+                if pd.notna(value) and (not skip_unknown or value != "unknown"):
+                    label = value
+                    break
+                
+        if label is None:
+            return None
 
         # Override with gene_symbols if requested
         if self.gene_symbols and effective_show_id == "gene":
             for col in ["gene_name", "symbol"]:
                 if col in grp.columns:
-                    label = grp[col].iloc[0]
-                    if pd.notna(label):
+                    value = grp[col].iloc[0]
+                    if pd.notna(value):
+                        label = value
                         break
+                    
+        return str(label)
+
+    def _draw_label(self, ax, grp, region, y_center, row_height,
+                    fontsize, fontcolor):
+        """Draw a gene or transcript label (UCSC style: label to the LEFT)."""
+        label = self._resolve_label(grp)
+        if label is None:
+            return
 
         # UCSC style: position label to the LEFT of the transcript
         # Gene name is drawn to the left with right-alignment (ha="right")
@@ -1381,6 +1539,48 @@ class GeneRegionTrack(StackedTrack):
                 ha=ha, va="center", fontsize=fontsize,
                 color=fontcolor,
                 clip_on=True, zorder=5)
+
+    def _draw_labels_below(self, ax, specs, region, row_height, fontsize, fontcolor):
+        """LocusZoom-style labels: centered under the gene span, collision-aware.
+
+        Each label is anchored to the middle of its gene's own span (first
+        exon to last) and printed below the exon boxes.  Labels on one row
+        closer than ``min_gap`` are nudged sideways and tied back to their
+        anchor with a short leader line, so a dense locus stays readable.
+        ``specs`` is a list of ``(y_center, anchor_x, text)``.
+        """
+        span = region.end - region.start
+        # Label width in bp depends on fontsize and the axes' physical width,
+        # not on the genomic span alone (figure size and fontsize vary here,
+        # unlike a fixed journal layout).  ~0.6 em per character.
+        fig = ax.get_figure()
+        axes_w_in = ax.get_position().width * fig.get_size_inches()[0]
+        char_bp = (fontsize * 0.6 / 72.0) / max(axes_w_in, 1e-6) * span
+        pad = 0.3 * char_bp
+        specs = sorted(specs, key=lambda item: (-item[0], item[1]))
+        prev_right = None
+        prev_y = None
+        for y_center, anchor, text in specs:
+            if prev_y is None or y_center != prev_y:
+                # The sideways nudge is per row: two rows are already apart in y.
+                prev_right = None
+            half = len(text) * char_bp / 2.0
+            label_x = anchor
+            if prev_right is not None:
+                label_x = max(anchor, prev_right + half + pad)
+            y_text = y_center - row_height * 0.42
+            if abs(label_x - anchor) > 1.0:
+                ax.plot([anchor, label_x],
+                        [y_center - row_height * 0.35, y_text + row_height * 0.02],
+                        color="#999999", lw=0.5, solid_capstyle="butt",
+                        clip_on=False, zorder=4)
+                
+            ax.text(label_x, y_text, text, ha="center", va="top",
+                    fontsize=fontsize, color=fontcolor, 
+                    clip_on=False, zorder=5)
+            
+            prev_right = label_x + half
+            prev_y = y_center
 
 
 # Register class-specific display parameter overrides
@@ -1404,4 +1604,7 @@ _CLASS_DISPLAY_PARAM_OVERRIDES["GeneRegionTrack"] = {
     "arrowhead_fraction": 0.004,
     "arrowhead_included": False,
     "arrow_length": None,
+    "min_exon_fraction": 0.006,
+    "footprint_stacking": False,
+    "label_position": "left",
 }

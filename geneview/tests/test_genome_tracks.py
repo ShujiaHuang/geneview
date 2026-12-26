@@ -16,6 +16,7 @@ import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.patches as mpatches
 
 from geneview.genometracks._base import (
     GenomicInterval,
@@ -1378,6 +1379,195 @@ class TestGeneRegionTrackEnhancements:
         region = GenomicInterval("chr7", 900, 2100)
         axes = plot_tracks([grt], region=region, figsize=(8, 3))
         assert len(axes) == 1
+        plt.close("all")
+
+
+# =============================================================================
+# Gene-body readability tests (LocusZoom-inspired UCSC enhancements)
+# =============================================================================
+
+class TestGeneBodyReadability:
+    """Minimum exon width, taper direction fallback, footprint stacking,
+    and below-gene labels."""
+
+    REGION = GenomicInterval("chr1", 90_000, 200_000)
+
+    def _draw(self, data, region=None, **kwargs):
+        track = GeneRegionTrack(data, **kwargs)
+        axes = plot_tracks([track], region=region or self.REGION,
+                           figsize=(10, 2))
+        return track, axes[0]
+
+    @staticmethod
+    def _exon_rects(ax):
+        return [p for p in ax.patches
+                if isinstance(p, mpatches.Rectangle)
+                and matplotlib.colors.to_hex(p.get_facecolor())
+                in ("#e89e9d", "#8c8fce")]
+
+    @staticmethod
+    def _nose_polys(ax):
+        # Taper noses are closed 3-vertex triangles; intron chevrons are
+        # open polylines and are excluded.  matplotlib appends a closing
+        # vertex to closed polygons, so normalise it away.
+        noses = []
+        for p in ax.patches:
+            if not (isinstance(p, mpatches.Polygon) and p.get_closed()):
+                continue
+            xy = p.get_xy()
+            if len(xy) == 4 and (xy[0] == xy[-1]).all():
+                xy = xy[:-1]
+            if len(xy) == 3:
+                noses.append(p)
+        return noses
+
+    @staticmethod
+    def _two_exon_data():
+        return pd.DataFrame({
+            "chrom": ["chr1"] * 2,
+            "start": [100_000, 150_000],
+            "end": [100_050, 150_050],
+            "strand": ["+"] * 2,
+            "feature": ["exon"] * 2,
+            "transcript_id": ["tx1"] * 2,
+            "gene_name": ["Wide"] * 2,
+        })
+
+    @staticmethod
+    def _dense_data():
+        rows = []
+        for i in range(6):
+            s = 100_000 + i * 600
+            rows.append({"chrom": "chr1", "start": s, "end": s + 400,
+                         "strand": "+", "feature": "exon",
+                         "transcript_id": f"tx{i}", "gene_name": f"Gene{i}"})
+        return pd.DataFrame(rows)
+
+    def test_min_exon_widening(self):
+        _, ax = self._draw(self._two_exon_data())
+        rects = self._exon_rects(ax)
+        assert len(rects) == 2
+        min_w = (self.REGION.end - self.REGION.start) * 0.006
+        assert all(r.get_width() >= min_w - 1 for r in rects)
+        plt.close("all")
+
+    def test_min_exon_fraction_zero_disables(self):
+        _, ax = self._draw(self._two_exon_data(),
+                           display_params={"min_exon_fraction": 0})
+        rects = self._exon_rects(ax)
+        assert len(rects) == 2
+        assert all(r.get_width() <= 51 for r in rects)
+        plt.close("all")
+
+    def test_widen_positions_keeps_step_proportions(self):
+        track = GeneRegionTrack(self._two_exon_data())
+        positions = [(100_000, 100_100, "UTR"), (100_100, 100_400, "coding")]
+        out = track._widen_positions(positions, self.REGION)
+        min_w = (self.REGION.end - self.REGION.start) * 0.006
+        # Touching CDS/UTR parts stay contiguous and keep their 1:3 ratio
+        assert out[0][1] == out[1][0]
+        assert (out[-1][1] - out[0][0]) == pytest.approx(min_w)
+        w_utr = out[0][1] - out[0][0]
+        w_cds = out[1][1] - out[1][0]
+        assert w_utr / w_cds == pytest.approx(100 / 300)
+        # Disabled: positions pass through unchanged (as floats)
+        track0 = GeneRegionTrack(self._two_exon_data(),
+                                 display_params={"min_exon_fraction": 0})
+        out0 = track0._widen_positions(positions, self.REGION)
+        assert out0 == [(100_000.0, 100_100.0, "UTR"),
+                        (100_100.0, 100_400.0, "coding")]
+
+    def test_taper_single_exon_direction(self):
+        for strand in ("+", "-"):
+            data = pd.DataFrame({
+                "chrom": ["chr1"], "start": [180_000], "end": [180_500],
+                "strand": [strand], "feature": ["exon"],
+                "transcript_id": ["txS"], "gene_name": ["Single"],
+            })
+            _, ax = self._draw(data)
+            noses = self._nose_polys(ax)
+            assert len(noses) == 1
+            tip = noses[0].get_xy()[1]   # middle vertex is the tip
+            rects = self._exon_rects(ax)
+            if strand == "+":
+                assert tip[0] > max(r.get_x() + r.get_width() for r in rects)
+            else:
+                assert tip[0] < min(r.get_x() for r in rects)
+            plt.close("all")
+
+    def test_no_taper_with_wide_introns(self):
+        # Wide introns carry chevrons, so no taper fallback is needed
+        _, ax = self._draw(self._two_exon_data())
+        assert self._nose_polys(ax) == []
+        plt.close("all")
+
+    def test_no_taper_when_downstream_truncated(self):
+        # The transcript continues past the view edge: an arrow on the
+        # last in-view exon would claim a false terminus.
+        data = pd.DataFrame({
+            "chrom": ["chr1"] * 3,
+            "start": [100_000, 100_200, 160_000],
+            "end": [100_200, 100_400, 160_100],
+            "strand": ["+"] * 3,
+            "feature": ["UTR", "CDS", "UTR"],
+            "transcript_id": ["txD"] * 3,
+            "gene_name": ["Stepped"] * 3,
+        })
+        region = GenomicInterval("chr1", 99_000, 101_000)
+        _, ax = self._draw(data, region=region)
+        assert self._nose_polys(ax) == []
+        # Backbone runs to the view edge, signalling continuation
+        assert any(max(l.get_xdata()) == pytest.approx(region.end)
+                   for l in ax.get_lines())
+        plt.close("all")
+
+    def test_cds_blocks_are_centered_rectangles(self):
+        # Regression: stepped CDS/UTR polygons used degenerate vertices
+        # and filled an asymmetric strip; CDS blocks must be symmetric
+        # thick rectangles aligned with plain CDS blocks.
+        data = pd.DataFrame({
+            "chrom": ["chr1"] * 3,
+            "start": [100_000, 100_200, 150_000],
+            "end": [100_200, 100_400, 150_200],
+            "strand": ["+"] * 3,
+            "feature": ["UTR", "CDS", "CDS"],
+            "transcript_id": ["tx1"] * 3,
+            "gene_name": ["G"] * 3,
+        })
+        _, ax = self._draw(data)
+        rects = self._exon_rects(ax)
+        max_h = max(r.get_height() for r in rects)
+        thick = [r for r in rects if r.get_height() == max_h]
+        assert len(thick) == 2   # both CDS blocks are Rectangles
+        assert thick[0].get_y() == pytest.approx(thick[1].get_y())
+        plt.close("all")
+
+    def test_footprint_stacking_separates_dense_genes(self):
+        region = GenomicInterval("chr1", 95_000, 125_000)
+        data = self._dense_data()
+        _, ax_def = self._draw(data, region=region)
+        ys_def = {round(r.get_y(), 6) for r in self._exon_rects(ax_def)}
+        plt.close("all")
+        _, ax_fp = self._draw(data, region=region,
+                              display_params={"footprint_stacking": True})
+        ys_fp = {round(r.get_y(), 6) for r in self._exon_rects(ax_fp)}
+        plt.close("all")
+        assert len(ys_def) == 1    # raw intervals do not overlap
+        assert len(ys_fp) >= 2     # rendered footprints (labels) do
+
+    def test_label_position_below(self):
+        region = GenomicInterval("chr1", 95_000, 125_000)
+        data = self._dense_data()
+        _, ax_below = self._draw(data, region=region,
+                                 display_params={"label_position": "below"})
+        texts = [t for t in ax_below.texts if t.get_text().startswith("Gene")]
+        assert len(texts) == 6
+        assert all(t.get_ha() == "center" for t in texts)
+        plt.close("all")
+        _, ax_left = self._draw(data, region=region)
+        texts_left = [t for t in ax_left.texts if t.get_text().startswith("Gene")]
+        assert len(texts_left) == 6
+        assert all(t.get_ha() == "right" for t in texts_left)
         plt.close("all")
 
 
