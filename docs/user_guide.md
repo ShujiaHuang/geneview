@@ -326,10 +326,28 @@ from geneview.genometracks import (
 | `GenomeAxisTrack` | Genomic coordinate ruler with auto-formatted labels |
 | `IdeogramTrack` | Chromosome ideogram with cytobands (auto-loads from geneview-data) |
 | `AnnotationTrack` | Generic genomic ranges (boxes, ellipses, arrows) |
-| `GeneRegionTrack` | Gene models (CDS/UTR/introns, UCSC style, strand coloring, intron chevron arrows) |
+| `GeneRegionTrack` | Gene models (CDS/UTR/introns, UCSC style, strand coloring, intron chevron arrows, widened tiny exons, arrow direction fallback) |
 | `DataTrack` | Numeric data (line, histogram, heatmap, etc.) |
 | `HighlightTrack` | Cross-track highlight regions |
 | `OverlayTrack` | Overlay multiple tracks on the same panel |
+
+**Gene-body readability (UCSC style).** Tiny exons are widened to
+`min_exon_fraction` of the view (default 0.006; set 0 for exact widths) so
+they stay visible at wide zooms, and genes with no room for intron
+chevrons get their downstream exon box tapered into an arrow. For dense
+loci, opt into `footprint_stacking=True` (stack by rendered footprint
+including label width) and `label_position="below"` (labels centered under
+the gene span with collision nudging and leader lines):
+
+```python
+grtrack = GeneRegionTrack(
+    gene_data,
+    display_params={"footprint_stacking": True, "label_position": "below"},
+)
+```
+
+See the [Gene-Body Readability](genome_tracks_guide.md#gene-body-readability)
+section of the genome tracks guide for details.
 
 ### Quick Example
 
@@ -835,7 +853,7 @@ fig.savefig("tracks.png", dpi=300, bbox_inches="tight")
 | `GenomeAxisTrack` | Coordinate axis |
 | `IdeogramTrack` | Chromosome ideogram (auto-loads karyotype) |
 | `AnnotationTrack` | Genomic range annotations |
-| `GeneRegionTrack` | Gene models (CDS/UTR/introns, UCSC style with strand coloring) |
+| `GeneRegionTrack` | Gene models (CDS/UTR/introns, UCSC style with strand coloring, widened tiny exons, arrow direction fallback) |
 | `DataTrack` | Numeric data tracks |
 | `HighlightTrack` | Cross-track highlights |
 | `OverlayTrack` | Overlay multiple tracks |
@@ -884,6 +902,7 @@ Full example scripts are available in the [`examples/scripts/`](../examples/scri
 | `genome_tracks_export.py` | Exporting tracks to BED, GFF, bedGraph, WIG |
 | `genome_tracks_annotation_enhanced.py` | AnnotationTrack enhancements (just_group, overplotting, merge_groups, from_bam) |
 | `genome_tracks_gene_region_enhanced.py` | GeneRegionTrack enhancements (exon_annotation, gene_symbols, shortest) |
+| `genome_tracks_gene_region_readability.py` | Gene-body readability (min_exon_fraction, taper fallback, footprint_stacking, below labels) |
 | `genome_tracks_schemes.py` | Color schemes and plot_tracks params (cex, add, ylim, scheme) |
 | `mutation_lollipop_trackviewer.py` | LolliplotTrack examples (trackViewer-style, 30+ figures) |
 

@@ -5,6 +5,34 @@ All notable changes to **geneview** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **GeneRegionTrack gene-body readability (UCSC style, LocusZoom-inspired):**
+  - `min_exon_fraction` (default 0.006): tiny exons are widened around their
+    true centre to a minimum share of the view so they stay visible at wide
+    zooms; touching CDS/UTR parts of one exon are widened together with their
+    internal boundary kept proportional. Set 0 to restore exact widths.
+  - Arrow direction fallback: when no intron can carry a chevron (single-exon
+    genes, or introns too narrow at the current zoom), the most downstream
+    exon box is tapered into an arrow. Suppressed when the transcript
+    continues beyond the view edge, so truncated genes never show a false
+    terminus; the backbone then runs to the view edge to signal continuation.
+  - `footprint_stacking` (opt-in): stack rows are assigned by the rendered
+    footprint (widened boxes + label width) instead of raw intervals.
+  - `label_position="below"` (opt-in): LocusZoom-style labels centered under
+    the gene span with collision nudging and leader lines; the default
+    `"left"` keeps the UCSC convention.
+  - New example `examples/scripts/genome_tracks_gene_region_readability.py`
+    and guide section "Gene-Body Readability" in `docs/genome_tracks_guide.md`.
+
+### Fixed
+- **GeneRegionTrack stepped CDS/UTR polygons:** the in-block transition
+  polygons used degenerate (retracing) vertices and filled an asymmetric
+  strip misaligned with neighbouring blocks. CDS blocks are now symmetric
+  thick rectangles; the CDS/UTR step appears at the junction with the thin
+  UTR block, as intended.
+
 ## [0.9.0] - 2026-10-15
 
 ### Added

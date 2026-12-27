@@ -762,7 +762,7 @@ dtrack = DetailsAnnotationTrack(
 
 ## GeneRegionTrack
 
-Displays gene models with multiple drawing styles. The default **UCSC** style renders CDS as thick solid blocks, UTRs as thinner blocks, introns as thin connecting lines with directional chevron arrows, and gene labels positioned to the left of transcripts. Three additional styles ported from pyGenomeTracks — **flybase**, **tssarrow**, and **exonarrows** — offer alternative visual representations. Strand-based coloring (forward: `#E89E9D`, reverse: `#8C8FCE`) is applied automatically.
+Displays gene models with multiple drawing styles. The default **UCSC** style renders CDS as thick solid blocks, UTRs as thinner blocks, introns as thin connecting lines with directional chevron arrows, and gene labels positioned to the left of transcripts. Tiny exons are widened to a minimum share of the view so they stay visible at wide zooms, and genes without room for intron chevrons get an arrow-tipped downstream exon so strand direction is always readable (LocusZoom convention). Three additional styles ported from pyGenomeTracks — **flybase**, **tssarrow**, and **exonarrows** — offer alternative visual representations. Strand-based coloring (forward: `#E89E9D`, reverse: `#8C8FCE`) is applied automatically.
 
 ### GeneRegionTrack Constructor
 
@@ -794,9 +794,11 @@ axes = plot_tracks([grtrack], region=region)
 ### Drawing Details
 
 - **Thick boxes**: CDS (coding sequence) features — drawn at 70% of row height
-- **Thin boxes**: UTR features (5' UTR, 3' UTR, and other non-coding features) — drawn at 35% of row height
+- **Thin boxes**: UTR features (5' UTR, 3' UTR, and other non-coding features) — drawn at 35% of row height; the CDS/UTR step appears at the junction between the thick and thin blocks
 - **Lines**: Introns connecting exons (thin horizontal lines with directional chevron arrows indicating strand)
-- **Labels**: Gene/transcript names positioned to the **left** of each transcript (UCSC convention)
+- **Minimum exon width**: exons narrower than `min_exon_fraction` of the view (default 0.006) are widened around their true centre; touching CDS/UTR parts of one exon are widened together with their internal boundary kept proportional
+- **Direction fallback**: when no intron can carry a chevron (single-exon genes, or introns too narrow at this zoom), the most downstream exon box is tapered into an arrow; skipped when the transcript continues beyond the view edge
+- **Labels**: Gene/transcript names positioned to the **left** of each transcript (UCSC convention), or centered below the gene span with `label_position="below"`
 - **Colors**: Strand-based coloring — forward strand `#E89E9D` (warm red), reverse strand `#8C8FCE` (cool blue)
 - **Deduplication**: When GFF/GTF files contain both `exon` and `CDS`/`UTR` rows at the same coordinates, redundant `exon` rows are automatically filtered out
 
@@ -806,13 +808,14 @@ The `style` parameter selects between four gene drawing modes (ported from pyGen
 
 | Style | Description |
 | :------: | :----------- |
-| `"UCSC"` | Default. Backbone line from transcript start to end. Thick CDS blocks, thin UTR blocks, stepped polygons for CDS/UTR transitions within an exon, intron chevron arrows. |
+| `"UCSC"` | Default. Backbone line from transcript start to end. Thick CDS blocks, thin UTR blocks with steps at block junctions, intron chevron arrows, minimum exon width and arrow-tipped direction fallback. |
 | `"flybase"` | Backbone line from transcript start to end. Last exon drawn as a filled directional arrow polygon. UTR height configurable via `height_utr`. |
 | `"tssarrow"` | Vertical line + arrow at the transcription start site (TSS). Half-height exon boxes with L-shaped intron connections. Arrow length configurable via `arrow_length`. |
 | `"exonarrows"` | Full-height exon boxes with directional chevron arrows drawn inside. Filled rectangle intron connectors between exons. |
 
 ```python
-# Default UCSC style (backbone line, thick CDS, thin UTR, stepped polygons, chevron intron arrows)
+# Default UCSC style (backbone line, thick CDS, thin UTR, chevron intron arrows,
+# widened tiny exons, arrow-tipped direction fallback)
 grtrack = GeneRegionTrack(data, style="UCSC")
 
 # Flybase style (backbone line + arrow-tipped last exon)
@@ -921,6 +924,50 @@ grtrack = GeneRegionTrack(data, show_id=None)
 | `arrowhead_fraction` | 0.004 | Arrowhead size as fraction of region span (flybase) |
 | `arrowhead_included` | `False` | If `True`, arrow tip sits at interval boundary; otherwise extends beyond (flybase) |
 | `arrow_length` | `None` | TSS arrow length in bp (None = auto, 4% of region span) (tssarrow) |
+
+**Gene-body readability parameters** (UCSC style):
+
+| Parameter | Default | Description |
+| :-----------: | :---------: | :-------------: |
+| `min_exon_fraction` | 0.006 | Minimum exon box width as a fraction of the view span; 0 disables widening (exact widths) |
+| `footprint_stacking` | `False` | Stack by rendered footprint (widened boxes + label width) instead of raw intervals; useful for dense loci |
+| `label_position` | `"left"` | `"left"` (UCSC convention) or `"below"` (LocusZoom-style labels centered under the gene span, with collision nudging and leader lines) |
+
+### Gene-Body Readability
+
+At wide zooms a 50-bp exon can be sub-pixel and vanish, and a single-exon
+gene carries no intron chevrons to show its direction. The UCSC style
+handles both by default: tiny exons are widened to `min_exon_fraction` of
+the view (around their true centre, keeping CDS/UTR proportions), and when
+no intron chevron fits, the most downstream exon box is tapered into an
+arrow. The taper is suppressed when the transcript continues beyond the
+view edge, so a truncated gene never shows a false terminus.
+
+```python
+# Default: widened exons + arrow direction fallback
+grtrack = GeneRegionTrack(data)
+
+# Restore exact exon widths (pre-enhancement look)
+grtrack = GeneRegionTrack(data, display_params={"min_exon_fraction": 0})
+```
+
+![Gene-body readability](../examples/figures/genome_tracks_gene_region_readability.png)
+
+For dense loci where neighbouring genes are shorter than their labels,
+two opt-in params switch to a LocusZoom-style layout: `footprint_stacking`
+reserves the ground each gene actually prints on (widened boxes plus label
+width) when assigning stack rows, and `label_position="below"` centers
+labels under the gene span, nudging colliding labels sideways and drawing
+a thin leader line back to the gene anchor.
+
+```python
+grtrack = GeneRegionTrack(
+    data,
+    display_params={"footprint_stacking": True, "label_position": "below"},
+)
+```
+
+![Dense locus labels](../examples/figures/genome_tracks_gene_region_dense_labels.png)
 
 ### Exon Annotation Labels
 
