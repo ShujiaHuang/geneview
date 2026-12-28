@@ -8,6 +8,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Unified GenomeTracks style resolution:** `plotstyle.resolve_style()` accepts
+  a registered style name or a `PlotStyle` object without applying global
+  state. The same object-style support is available in `plot_tracks()`, grid
+  and multi-region layouts, `lolliplot()`, and `dandelion_plot()`.
+- **GenomeTracks figure-size contract:** `plot_tracks()` now supports
+  independent `width` and `height` values (exact or `"auto"`), `max_width` /
+  `max_height` bounds, and inch/mm/cm units. Explicit dimensions override
+  journal-style limits. Embedded plotting leaves external Figure and Axes
+  geometry untouched; incompatible sizing arguments fail explicitly, while
+  legacy `figsize` with an external Axes warns and remains non-resizing.
+- **Renderer-measured single-view layout:** automatic `plot_tracks()` dimensions
+  now use actual text and legend extents, visible ticks, track height weights,
+  and physical margins. Compact content no longer fills the journal width by
+  default; long titles and legends can expand the corresponding automatic
+  dimension up to its cap, and remaining canvas overflow is diagnosed.
+- **Renderer-measured multi-view layouts:** `plot_tracks_grid()` and
+  `plot_tracks_multi()` now share the physical measurement engine contract with
+  single-view plots. Independent `width` / `height`, `max_width` / `max_height`,
+  and inch/mm/cm units are supported; occupied grid columns and rows adapt to
+  track weights, titles, ticks, legends, and panel labels. Explicit dimensions
+  remain exact and external-Axes plotting still leaves the Figure and sibling
+  Axes geometry untouched.
+- **Shared multi-view semantics and GridSpec embedding:** `plot_tracks_grid()`
+  and `plot_tracks_multi()` now accept per-section titles, optional physical
+  alignment of compatible corresponding tracks, and explicit x/y sharing.
+  Sharing is row-scoped for grids and figure-scoped for multi-section plots;
+  x-sharing rejects incompatible genomic regions, while numeric y-sharing uses
+  matching explicit limits or the union of visible values. Shared heatmap and
+  gradient colorbars now use one normalization across views. Both functions can
+  render into caller-owned `GridSpec` / `SubplotSpec` cells without changing
+  Figure dimensions, subplot parameters, target cells, or sibling Axes.
+- **Consistent figure export inputs:** `save_figure()` accepts single, flat,
+  nested, tuple, and generator Axes collections, including direct grid results;
+  path-like outputs and the full raster/vector format set are supported.
+- **GenomeTracks CLI/API parity:** `geneview tracks` now delegates automatic
+  sizing to `plot_tracks()` and exposes independent width/height, size caps,
+  units, title, reverse-strand, and font-scaling options. Interleaved input
+  flags retain their requested track order. Output uses the owning Figure and
+  the library exporter with the requested style, DPI, and facecolor. Multi-view
+  examples now cover automatic sizing, section titles, shared axes/colour
+  scales, nested export, and caller-owned GridSpec embedding.
+- **DataTrack colorbars and shared legends:** heatmap/gradient tracks support
+  native continuous colorbars, explicit ranges, transformed-value labels,
+  compatible shared normalization, and named colorbar groups. Grouped data can
+  use inside, track-right, or deduplicated figure legends, with sample colours
+  aligned across tracks and grid views. Accessory artists participate in
+  renderer-measured automatic layouts; external-Axes embedding rejects
+  figure-owned accessories without changing caller-owned geometry.
 - **GeneRegionTrack gene-body readability (UCSC style, LocusZoom-inspired):**
   - `min_exon_fraction` (default 0.006): tiny exons are widened around their
     true centre to a minimum share of the view so they stay visible at wide
@@ -27,6 +75,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and guide section "Gene-Body Readability" in `docs/genome_tracks_guide.md`.
 
 ### Fixed
+- **Export fidelity and canvas semantics:** `save_figure()` now implements
+  `bbox_inches="standard"` without Matplotlib errors, preserving exact Figure
+  dimensions and DPI while leaving canvas geometry and global style state
+  unchanged. Mixed-Figure Axes inputs fail explicitly instead of silently
+  exporting only the first Figure. WIG export preserves unequal interval spans
+  through separate variableStep declarations; GFF3 export uses standard `ID` /
+  `Name` attributes, percent-encoding, and `.` missing values; BED optional
+  missing values receive valid defaults, and absent coordinate columns are
+  diagnosed before writing.
+- **DataTrack accessory layout:** shared colorbars stay beside their member
+  tracks through subplot adjustments, and their tick labels plus figure legends
+  are included in horizontal and vertical canvas measurements. Colour-only
+  heatmaps no longer create an empty legend or emit a missing-artists warning.
+- **Multi-view sizing and spacing:** grid layouts no longer ignore journal width
+  limits or use a fixed 12-inch template, long multi-view titles no longer
+  overflow without diagnosis, and nested title/data spacing now uses the actual
+  `GridSpecFromSubplotSpec` geometry so panel labels remain on the canvas.
+- **Automatic GenomeTracks height weights:** `sizes` is no longer normalised
+  before automatic Figure height is computed. Track count and the original
+  positive size weights now affect available physical height; malformed,
+  non-finite, non-positive, or length-mismatched size lists fail explicitly.
+- **GenomeTracks cross-call style/state isolation:** explicit constructor,
+  `display_params`, and setter parameters now take precedence over style
+  defaults, while call-level display kwargs remain highest priority. Styles,
+  `cex`, `ylim`, colour schemes, highlights, mutation visuals, matplotlib
+  rcParams, and the previously active style are restored after success or an
+  exception; reusing a Track no longer leaks style overrides or accumulates
+  font scaling. Direct mutation plots honour `use_style()` without retaining
+  a per-track style attribute.
 - **DataTrack axis scaling and coordinate order:** automatic y-limits now use
   the visible genomic region after windowing and `transformation`, rather than
   global raw-value extrema that flattened zoomed-in series or clipped

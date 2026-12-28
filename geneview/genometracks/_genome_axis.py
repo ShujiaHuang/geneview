@@ -180,7 +180,10 @@ class GenomeAxisTrack(Track):
         if display_params:
             dp.update(display_params)
 
-        super().__init__(name=name, height=height, display_params=dp, **kwargs)
+        super().__init__(
+            name=name, height=height, display_params=dp,
+            _explicit_display_params=display_params, **kwargs,
+        )
 
         self._ranges = ranges
         self.scale = scale

@@ -16,6 +16,7 @@ import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from PIL import Image
 
 from geneview.cli.main import main
 from geneview.cli.utils import (
@@ -1084,6 +1085,161 @@ class TestTracksCLI:
         ])
         assert rc == 0
         assert os.path.isfile(out)
+
+    def test_default_auto_sizing_and_facecolor(self, tmp_output_dir, monkeypatch):
+        """Omitting dimensions delegates auto-layout and honours facecolor."""
+        import geneview.genometracks as gt
+
+        captured = {}
+        real_plot_tracks = gt.plot_tracks
+
+        def capture_plot(*args, **kwargs):
+            captured.update(kwargs)
+            axes = real_plot_tracks(*args, **kwargs)
+            captured["figure_inches"] = tuple(axes[0].figure.get_size_inches())
+            return axes
+
+        monkeypatch.setattr(gt, "plot_tracks", capture_plot)
+        out = os.path.join(tmp_output_dir, "tracks_auto_red.png")
+        rc = main([
+            "tracks", "--region", "chr7:26490000-26720000",
+            "--facecolor", "red", "--dpi", "72", "-o", out,
+        ])
+        assert rc == 0
+        assert "figsize" not in captured
+        assert captured["width"] is None
+        assert captured["height"] is None
+        assert captured["figure_inches"] != (14.0, 3.0)
+        with Image.open(out) as image:
+            assert image.convert("RGBA").getpixel((0, 0)) == (255, 0, 0, 255)
+
+    def test_independent_dimensions_and_display_options(
+        self, tmp_output_dir, monkeypatch,
+    ):
+        """New flags are converted and forwarded without another size policy."""
+        import geneview.genometracks as gt
+
+        captured = {}
+        real_plot_tracks = gt.plot_tracks
+
+        def capture_plot(*args, **kwargs):
+            captured.update(kwargs)
+            axes = real_plot_tracks(*args, **kwargs)
+            captured["figure_inches"] = tuple(axes[0].figure.get_size_inches())
+            return axes
+
+        monkeypatch.setattr(gt, "plot_tracks", capture_plot)
+        out = os.path.join(tmp_output_dir, "tracks_mm.png")
+        rc = main([
+            "tracks", "--region", "chr7:26490000-26720000",
+            "--width", "80", "--height", "40", "--units", "mm",
+            "--max-width", "none", "--max-height", "60",
+            "--title", "CLI title", "--reverse-strand", "--cex", "1.2",
+            "-o", out,
+        ])
+        assert rc == 0
+        assert captured["width"] == 80.0
+        assert captured["height"] == 40.0
+        assert captured["max_width"] is None
+        assert captured["max_height"] == 60.0
+        assert captured["units"] == "mm"
+        assert captured["title"] == "CLI title"
+        assert captured["reverse_strand"] is True
+        assert captured["cex"] == 1.2
+        assert captured["figure_inches"][0] == pytest.approx(80 / 25.4)
+        assert captured["figure_inches"][1] == pytest.approx(40 / 25.4)
+
+    def test_invalid_size_combinations_are_diagnosed(
+        self, tmp_output_dir, capsys,
+    ):
+        """The library's mutual-exclusion rule remains visible through CLI."""
+        out = os.path.join(tmp_output_dir, "invalid_size.png")
+        rc = main([
+            "tracks", "--region", "chr7:26490000-26720000",
+            "--figsize", "4", "2", "--width", "4", "-o", out,
+        ])
+        assert rc == 1
+        assert "mutually exclusive" in capsys.readouterr().err
+        assert not os.path.exists(out)
+
+        rc = main([
+            "tracks", "--region", "chr7:26490000-26720000",
+            "--width", "not-a-number", "-o", out,
+        ])
+        assert rc == 1
+        assert "--width must be a number" in capsys.readouterr().err
+        assert not os.path.exists(out)
+
+    def test_cross_type_input_order_and_repeated_calls(
+        self, tmp_output_dir, monkeypatch,
+    ):
+        """Track order follows flags and no order leaks into the next main()."""
+        import geneview.genometracks as gt
+
+        observed = []
+        real_plot_tracks = gt.plot_tracks
+
+        def capture_plot(track_list, *args, **kwargs):
+            observed.append([type(track).__name__ for track in track_list])
+            return real_plot_tracks(track_list, *args, **kwargs)
+
+        monkeypatch.setattr(gt, "plot_tracks", capture_plot)
+        first = os.path.join(tmp_output_dir, "ordered.png")
+        second = os.path.join(tmp_output_dir, "second.png")
+        assert main([
+            "tracks", "--region", "chr7:26490000-26720000",
+            "-d", _TRACKS_BEDGRAPH, "-a", _TRACKS_BED,
+            "-g", _TRACKS_GTF, "-d", _TRACKS_BEDGRAPH, "-o", first,
+        ]) == 0
+        assert main([
+            "tracks", "--region", "chr7:26490000-26720000",
+            "-a", _TRACKS_BED, "-o", second,
+        ]) == 0
+        assert observed == [
+            ["GenomeAxisTrack", "DataTrack", "AnnotationTrack",
+             "GeneRegionTrack", "DataTrack"],
+            ["GenomeAxisTrack", "AnnotationTrack"],
+        ]
+
+    def test_save_uses_returned_axes_figure_not_current_figure(
+        self, tmp_output_dir, monkeypatch,
+    ):
+        """A different pyplot-current Figure must not replace track output."""
+        import geneview.genometracks as gt
+
+        fig, ax = plt.subplots(figsize=(4, 2))
+        other = plt.figure(figsize=(2, 2))
+        monkeypatch.setattr(gt, "plot_tracks", lambda *args, **kwargs: [ax])
+        out = os.path.join(tmp_output_dir, "owning_figure.png")
+        try:
+            assert main([
+                "tracks", "--region", "chr7:26490000-26720000",
+                "--facecolor", "red", "-o", out,
+            ]) == 0
+            assert os.path.isfile(out)
+            assert fig.number not in plt.get_fignums()
+            assert other.number in plt.get_fignums()
+            with Image.open(out) as image:
+                assert image.convert("RGBA").getpixel((0, 0)) == (255, 0, 0, 255)
+        finally:
+            plt.close(fig)
+            plt.close(other)
+
+    @pytest.mark.parametrize("extension,signature", [
+        ("pdf", b"%PDF"),
+        ("svg", b"<svg"),
+    ])
+    def test_vector_output_formats(self, tmp_output_dir, extension, signature):
+        """Tracks uses the library exporter for real vector output."""
+        out = os.path.join(tmp_output_dir, "tracks." + extension)
+        rc = main([
+            "tracks", "--region", "chr7:26490000-26720000",
+            "--style", "nature", "-o", out,
+        ])
+        assert rc == 0
+        with open(out, "rb") as handle:
+            content = handle.read()
+        assert signature in content[:1024]
 
 
 # ===========================================================================

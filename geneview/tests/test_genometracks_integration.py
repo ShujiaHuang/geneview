@@ -12,6 +12,7 @@ Tests cover:
 import os
 import tempfile
 import shutil
+import warnings
 
 import pytest
 import numpy as np
@@ -20,11 +21,13 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from PIL import Image
 
 from geneview.genometracks._base import GenomicInterval, Track
 from geneview.genometracks._utils import match_chrom_format
 from geneview.genometracks._mismatch_counts import MismatchCounts, _TYPES_TO_ID, _N_TYPES
 from geneview.genometracks._annotation import AnnotationTrack
+from geneview.genometracks._data_track import DataTrack
 from geneview.genometracks._alignments_track import AlignmentsTrack, BAMCoverageTrack
 from geneview.genometracks._grouped_alignments import (
     GroupedAlignmentsTrack,
@@ -655,6 +658,438 @@ class TestPlotTracksMulti:
         plt.close("all")
 
 
+class TestMultiViewAdaptiveLayout:
+    """Physical content, size bounds, and geometry for multi-view layouts."""
+
+    region = GenomicInterval("chr1", 0, 1000)
+    data = pd.DataFrame({
+        "chrom": ["chr1"], "start": [100], "end": [300],
+    })
+
+    def _sections(self, count=2, name="Features", rotation=90):
+        return [
+            ([
+                GenomeAxisTrack(),
+                AnnotationTrack(self.data, name=name, rotation_title=rotation),
+            ], self.region)
+            for _ in range(count)
+        ]
+
+    def _render(self, layout, sections, **kwargs):
+        if layout == "grid":
+            axes = plot_tracks_grid(
+                [tracks for tracks, _ in sections],
+                regions=[region for _, region in sections],
+                columns=kwargs.pop("columns", 2),
+                **kwargs,
+            )
+            return axes[0][0].figure
+        axes = plot_tracks_multi(sections, **kwargs)
+        return axes[0].figure
+
+    @pytest.mark.parametrize("layout", ["grid", "multi"])
+    def test_compact_content_does_not_fill_journal_width(self, layout):
+        fig = self._render(layout, self._sections(), style="nature")
+        assert 0 < fig.get_size_inches()[0] < 7.2
+        plt.close(fig)
+
+    @pytest.mark.parametrize("layout", ["grid", "multi"])
+    def test_long_main_title_expands_width_and_stays_on_canvas(self, layout):
+        short = self._render(
+            layout, self._sections(), title="short",
+            style="nature", max_width=None,
+        )
+        long = self._render(
+            layout, self._sections(), title="x" * 80,
+            style="nature", max_width=None,
+        )
+        assert long.get_size_inches()[0] > short.get_size_inches()[0]
+        long.canvas.draw()
+        title_bbox = long.axes[0].texts[0].get_window_extent(
+            long.canvas.get_renderer()
+        )
+        assert title_bbox.x0 >= long.bbox.x0
+        assert title_bbox.x1 <= long.bbox.x1
+        plt.close(short)
+        plt.close(long)
+
+    @pytest.mark.parametrize("layout", ["grid", "multi"])
+    def test_automatic_width_cap_preserves_bound_and_diagnoses_overflow(self, layout):
+        with pytest.warns(UserWarning, match="exceed the figure bounds"):
+            fig = self._render(
+                layout, self._sections(), title="x" * 240,
+                style="nature", max_width=3,
+            )
+        assert fig.get_size_inches()[0] == pytest.approx(3)
+        plt.close(fig)
+
+    @pytest.mark.parametrize("layout", ["grid", "multi"])
+    def test_explicit_dimensions_survive_oversized_content(self, layout):
+        with pytest.warns(UserWarning, match="exceed the figure bounds"):
+            fig = self._render(
+                layout, self._sections(), title="x" * 100,
+                width=3, height=2, style="nature",
+            )
+        assert np.allclose(fig.get_size_inches(), (3, 2))
+        plt.close(fig)
+
+    @pytest.mark.parametrize("layout", ["grid", "multi"])
+    def test_dimensions_support_millimetres(self, layout):
+        fig = self._render(
+            layout, self._sections(), width=183, height=72, units="mm",
+        )
+        assert np.allclose(fig.get_size_inches(), (183 / 25.4, 72 / 25.4))
+        plt.close(fig)
+
+    def test_additional_grid_rows_increase_automatic_height(self):
+        one_row = self._render(
+            "grid", self._sections(count=2), columns=2, style="nature",
+        )
+        two_rows = self._render(
+            "grid", self._sections(count=4), columns=2, style="nature",
+        )
+        assert two_rows.get_size_inches()[1] > one_row.get_size_inches()[1]
+        plt.close(one_row)
+        plt.close(two_rows)
+
+    @pytest.mark.parametrize("layout", ["grid", "multi"])
+    def test_unnormalised_track_heights_affect_automatic_height(self, layout):
+        figures = []
+        for track_height in (0.3, 3.0):
+            track = GenomeAxisTrack()
+            track.height = track_height
+            fig = self._render(
+                layout, [([track], self.region)], columns=1, style="nature",
+            )
+            figures.append(fig)
+        assert figures[1].get_size_inches()[1] > 2 * figures[0].get_size_inches()[1]
+        for fig in figures:
+            plt.close(fig)
+
+    def test_horizontal_track_titles_expand_grid_width(self):
+        short = self._render(
+            "grid", self._sections(count=1, name="A", rotation=0),
+            columns=1, style="nature", max_width=None,
+        )
+        long = self._render(
+            "grid", self._sections(count=1, name="Long track name" * 4, rotation=0),
+            columns=1, style="nature", max_width=None,
+        )
+        assert long.get_size_inches()[0] > short.get_size_inches()[0]
+        plt.close(short)
+        plt.close(long)
+
+    def test_legend_expands_minimum_grid_row_height(self):
+        columns = ["long legend label " + str(i) for i in range(6)]
+        data = pd.DataFrame({
+            "chrom": ["chr1", "chr1"], "start": [0, 500], "end": [400, 900],
+            **{name: [1, 2] for name in columns},
+        })
+        figures = []
+        for show_legend in (False, True):
+            track = DataTrack(
+                data, value_columns=columns, groups=columns, legend=show_legend,
+            )
+            track.height = 0.1
+            fig = self._render(
+                "grid", [([track], self.region)], columns=1,
+                show_title=False, style="nature",
+            )
+            figures.append(fig)
+        assert figures[1].get_size_inches()[1] > figures[0].get_size_inches()[1]
+        for fig in figures:
+            plt.close(fig)
+
+    def test_panel_labels_are_measured_inside_canvas(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            axes = plot_tracks_grid(
+                [tracks for tracks, _ in self._sections()],
+                regions=[self.region, self.region], columns=2,
+                style="nature", panel_labels=True,
+            )
+        fig = axes[0][0].figure
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        labels = [
+            text for view in axes for text in view[0].texts
+            if text.get_text() in {"a", "b"}
+        ]
+        assert len(labels) == 2
+        for label in labels:
+            bbox = label.get_window_extent(renderer)
+            assert bbox.x0 >= fig.bbox.x0
+            assert bbox.x1 <= fig.bbox.x1
+            assert bbox.y0 >= fig.bbox.y0
+            assert bbox.y1 <= fig.bbox.y1
+        plt.close(fig)
+
+    @pytest.mark.parametrize("kwargs", [
+        {"columns": 0}, {"columns": True}, {"regions": []},
+    ])
+    def test_invalid_grid_structure_raises_before_drawing(self, kwargs):
+        views = [tracks for tracks, _ in self._sections()]
+        with pytest.raises(ValueError):
+            plot_tracks_grid(views, **kwargs)
+
+    @pytest.mark.parametrize("layout", ["grid", "multi"])
+    def test_empty_multiview_input_raises(self, layout):
+        with pytest.raises(ValueError, match="At least one"):
+            if layout == "grid":
+                plot_tracks_grid([])
+            else:
+                plot_tracks_multi([])
+
+
+class TestMultiViewSharedSemantics:
+    """Stage-6 alignment, axis sharing, titles, and external GridSpec cells."""
+
+    region = GenomicInterval("chr1", 0, 300)
+    other_region = GenomicInterval("chr1", 300, 600)
+
+    @staticmethod
+    def _data(low=1.0, high=2.0):
+        return pd.DataFrame({
+            "chrom": ["chr1"] * 3,
+            "start": [0, 100, 200],
+            "end": [100, 200, 300],
+            "sample_a": [low] * 3,
+            "sample_b": [high] * 3,
+        })
+
+    def _render(self, layout, tracks, regions=None, **kwargs):
+        regions = regions or [self.region] * len(tracks)
+        if layout == "grid":
+            return plot_tracks_grid(
+                tracks, regions=regions, columns=kwargs.pop("columns", 2), **kwargs,
+            )
+        return plot_tracks_multi(list(zip(tracks, regions)), **kwargs)
+
+    @staticmethod
+    def _flat(axes):
+        return [ax for view in axes for ax in view] if isinstance(axes[0], list) else axes
+
+    @pytest.mark.parametrize("layout", ["grid", "multi"])
+    def test_align_tracks_equalizes_corresponding_content_heights(self, layout):
+        columns = [f"sample_{index}" for index in range(6)]
+        data = self._data().drop(columns=["sample_a", "sample_b"]).assign(
+            **{name: [1.0, 2.0, 3.0] for name in columns}
+        )
+        views = [
+            [
+                DataTrack(data, value_columns=columns, groups=columns,
+                          legend=index == 0, height=0.1),
+                GenomeAxisTrack(height=0.3),
+            ]
+            for index in range(2)
+        ]
+        axes = self._render(
+            layout, views, show_title=False, style="nature", align_tracks=True,
+        )
+        grouped = axes if layout == "grid" else [axes[:2], axes[2:]]
+        for index in range(2):
+            heights = [view[index].get_window_extent().height for view in grouped]
+            assert heights[0] == pytest.approx(heights[1])
+        plt.close(self._flat(axes)[0].figure)
+
+    def test_align_tracks_preserves_different_configured_heights(self):
+        axes = plot_tracks_grid(
+            [[DataTrack(self._data(), height=0.1), GenomeAxisTrack(height=0.3)],
+             [DataTrack(self._data(), height=0.3), GenomeAxisTrack(height=0.3)]],
+            regions=[self.region, self.region], show_title=False,
+            align_tracks=True, style="nature",
+        )
+        heights = [view[0].get_window_extent().height for view in axes]
+        axis_heights = [view[1].get_window_extent().height for view in axes]
+        assert heights[1] > heights[0]
+        assert axis_heights[0] == pytest.approx(axis_heights[1])
+        plt.close(axes[0][0].figure)
+
+    @pytest.mark.parametrize("layout", ["grid", "multi"])
+    def test_share_axes_joins_and_uses_combined_visible_range(self, layout):
+        axes = self._render(
+            layout,
+            [[DataTrack(self._data())], [DataTrack(self._data(100, 200))]],
+            share_x=True, share_y=True,
+        )
+        first, second = self._flat(axes)
+        assert first.get_shared_x_axes().joined(first, second)
+        assert first.get_shared_y_axes().joined(first, second)
+        assert first.get_xlim() == pytest.approx((0, 300))
+        assert second.get_xlim() == pytest.approx((0, 300))
+        assert first.get_ylim() == pytest.approx((0.95, 205.0))
+        assert second.get_ylim() == pytest.approx((0.95, 205.0))
+        plt.close(first.figure)
+
+    def test_share_x_keeps_coordinate_labels_on_last_track_only(self):
+        axes = plot_tracks_grid(
+            [[DataTrack(self._data()), GenomeAxisTrack()],
+             [DataTrack(self._data()), GenomeAxisTrack()]],
+            regions=[self.region, self.region], share_x=True,
+        )
+        for data_ax, _ in axes:
+            labels = [tick.label1 for tick in data_ax.xaxis.get_major_ticks()]
+            assert not any(label.get_visible() and label.get_text() for label in labels)
+        plt.close(axes[0][0].figure)
+
+    def test_grid_share_x_is_scoped_to_each_row(self):
+        views = [[DataTrack(self._data())] for _ in range(4)]
+        axes = plot_tracks_grid(
+            views, regions=[self.region, self.region,
+                            self.other_region, self.other_region],
+            columns=2, share_x=True,
+        )
+        assert axes[0][0].get_shared_x_axes().joined(axes[0][0], axes[1][0])
+        assert axes[2][0].get_shared_x_axes().joined(axes[2][0], axes[3][0])
+        assert not axes[0][0].get_shared_x_axes().joined(axes[0][0], axes[2][0])
+        assert axes[2][0].get_xlim() == pytest.approx((300, 600))
+        plt.close(axes[0][0].figure)
+
+    @pytest.mark.parametrize("layout", ["grid", "multi"])
+    def test_share_x_rejects_different_regions(self, layout):
+        with pytest.raises(ValueError, match="same resolved genomic region"):
+            self._render(
+                layout, [[DataTrack(self._data())], [DataTrack(self._data())]],
+                regions=[self.region, self.other_region], share_x=True,
+            )
+        plt.close("all")
+
+    @pytest.mark.parametrize("layout", ["grid", "multi"])
+    def test_share_y_rejects_conflicting_explicit_limits(self, layout):
+        with pytest.raises(ValueError, match="different explicit DataTrack ylim"):
+            self._render(
+                layout,
+                [[DataTrack(self._data(), ylim=(0, 1))],
+                 [DataTrack(self._data(), ylim=(0, 2))]],
+                share_y=True,
+            )
+        plt.close("all")
+
+    def test_share_y_does_not_join_row_encoded_heatmaps(self):
+        axes = plot_tracks_grid(
+            [[DataTrack(self._data(), type="heatmap")],
+             [DataTrack(self._data(), type="heatmap")]],
+            regions=[self.region, self.region], share_y=True,
+        )
+        first, second = axes[0][0], axes[1][0]
+        assert not first.get_shared_y_axes().joined(first, second)
+        plt.close(first.figure)
+
+    @pytest.mark.parametrize("layout", ["grid", "multi"])
+    def test_main_and_section_titles_have_separate_rows(self, layout):
+        axes = self._render(
+            layout, [[DataTrack(self._data())], [DataTrack(self._data())]],
+            title="Whole figure", section_titles=["First section", ""],
+            fontsize_section=9,
+        )
+        flat = self._flat(axes)
+        fig = flat[0].figure
+        main = [text for ax in fig.axes for text in ax.texts
+                if text.get_text() == "Whole figure"]
+        section_axes = [
+            ax for ax in fig.axes
+            if not ax.axison and len(ax.texts) == 1
+            and ax.texts[0].get_text() in {"First section", ""}
+        ]
+        assert len(main) == 1
+        assert len(section_axes) == 2
+        assert section_axes[0].texts[0].get_fontsize() == 9
+        assert all(ax.get_window_extent().height > 0 for ax in section_axes)
+        assert main[0].get_window_extent().y0 > max(
+            ax.get_window_extent().y1 for ax in section_axes
+        )
+        plt.close(fig)
+
+    @pytest.mark.parametrize("kwargs,exception", [
+        ({"section_titles": ["only one"]}, ValueError),
+        ({"section_titles": ["one", 2]}, TypeError),
+        ({"fontsize_section": 0}, ValueError),
+        ({"fontsize_section": np.nan}, ValueError),
+        ({"align_tracks": 1}, TypeError),
+        ({"share_x": "yes"}, TypeError),
+        ({"share_y": None}, TypeError),
+    ])
+    def test_invalid_shared_options_raise(self, kwargs, exception):
+        with pytest.raises(exception):
+            plot_tracks_grid(
+                [[DataTrack(self._data())], [DataTrack(self._data())]],
+                regions=[self.region, self.region], **kwargs,
+            )
+
+    def test_subplotspec_embedding_preserves_external_geometry(self):
+        external = plt.figure(figsize=(8, 4))
+        outer = external.add_gridspec(1, 2)
+        sibling = external.add_subplot(outer[0, 1])
+        target = outer[0, 0].get_position(external)
+        before = (
+            tuple(external.get_size_inches()), tuple(sibling.get_position().bounds),
+            tuple(target.bounds), vars(external.subplotpars).copy(),
+            set(plt.get_fignums()),
+        )
+        axes = plot_tracks_grid(
+            [[DataTrack(self._data())], [DataTrack(self._data())]],
+            regions=[self.region, self.region], gridspec=outer[0, 0],
+            title="Embedded", section_titles=["a", "b"],
+        )
+        after = (
+            tuple(external.get_size_inches()), tuple(sibling.get_position().bounds),
+            tuple(target.bounds), vars(external.subplotpars).copy(),
+            set(plt.get_fignums()),
+        )
+        assert after == before
+        assert all(ax.figure is external for view in axes for ax in view)
+        cell = outer[0, 0].get_position(external)
+        for ax in self._flat(axes):
+            position = ax.get_position()
+            assert position.x0 >= cell.x0 - 1e-12
+            assert position.x1 <= cell.x1 + 1e-12
+            assert position.y0 >= cell.y0 - 1e-12
+            assert position.y1 <= cell.y1 + 1e-12
+        plt.close(external)
+
+    def test_gridspec_object_embedding_uses_caller_figure(self):
+        external = plt.figure(figsize=(6, 3))
+        target = external.add_gridspec(1, 1)
+        before = tuple(external.get_size_inches())
+        axes = plot_tracks_multi(
+            [([DataTrack(self._data())], self.region)], gridspec=target,
+        )
+        assert axes[0].figure is external
+        assert tuple(external.get_size_inches()) == before
+        assert len(plt.get_fignums()) == 1
+        plt.close(external)
+
+    @pytest.mark.parametrize("track_kwargs", [
+        {"type": "heatmap", "colorbar": True},
+        {"legend": "right", "groups": ["sample_a"]},
+        {"legend": "figure", "groups": ["sample_a"]},
+    ])
+    def test_embedding_rejects_external_accessories(self, track_kwargs):
+        external = plt.figure(figsize=(6, 3))
+        target = external.add_gridspec(1, 1)
+        before = set(plt.get_fignums())
+        with pytest.raises(ValueError, match="embedded GridSpec"):
+            plot_tracks_multi(
+                [([DataTrack(self._data(), **track_kwargs)], self.region)],
+                gridspec=target,
+            )
+        assert set(plt.get_fignums()) == before
+        plt.close(external)
+
+    def test_embedding_rejects_invalid_target_and_owned_size_arguments(self):
+        with pytest.raises(TypeError, match="GridSpec or SubplotSpec"):
+            plot_tracks_multi(
+                [([DataTrack(self._data())], self.region)], gridspec=object(),
+            )
+        external = plt.figure(figsize=(6, 3))
+        with pytest.raises(ValueError, match="apply only"):
+            plot_tracks_multi(
+                [([DataTrack(self._data())], self.region)],
+                gridspec=external.add_gridspec(1, 1), width=4,
+            )
+        plt.close(external)
+
+
 # ===========================================================================
 # _convenience.py tests
 # ===========================================================================
@@ -1003,6 +1438,122 @@ class TestSaveFigure:
         assert result == out_path
         assert os.path.exists(out_path)
         plt.close("all")
+
+    def test_standard_bbox_preserves_canvas_and_geometry(self, tmp_path):
+        from geneview.genometracks._export import save_figure
+        fig, ax = plt.subplots(figsize=(4, 2), dpi=100)
+        ax.plot([0, 1], [0, 1])
+        before = (tuple(fig.get_size_inches()), fig.dpi,
+                  tuple(ax.get_position().bounds))
+        out = save_figure(ax, tmp_path / "standard.png", dpi=100,
+                          bbox_inches="standard")
+        assert isinstance(out, str)
+        with Image.open(out) as image:
+            assert image.size == (400, 200)
+            assert image.info["dpi"] == pytest.approx((100, 100), abs=0.01)
+        assert before == (tuple(fig.get_size_inches()), fig.dpi,
+                          tuple(ax.get_position().bounds))
+        plt.close(fig)
+
+    def test_active_style_export_defaults(self, tmp_path):
+        from geneview.genometracks._export import save_figure
+        from geneview.plotstyle import PlotStyle, use_style
+        style = PlotStyle(name="export_test", savefig_dpi=72, savefig_bbox="standard")
+        fig, ax = plt.subplots(figsize=(3, 1.5))
+        before = matplotlib.rcParams["savefig.bbox"]
+        with use_style(style):
+            out = save_figure([ax], tmp_path / "styled.png")
+
+        assert matplotlib.rcParams["savefig.bbox"] == before
+        with Image.open(out) as image:
+            assert image.size == (216, 108)
+
+        plt.close(fig)
+
+    def test_nested_grid_axes_are_saved_directly(self, tmp_path):
+        from geneview.genometracks._export import save_figure
+        data = pd.DataFrame({
+            "chrom": ["chr1"], "start": [0], "end": [100], "value": [1.0],
+        })
+        region = GenomicInterval("chr1", 0, 100)
+        axes = plot_tracks_grid(
+            [[DataTrack(data)], [DataTrack(data)]],
+            regions=[region, region], figsize=(4, 2), show_title=False,
+        )
+        fig = axes[0][0].figure
+        out = save_figure(axes, tmp_path / "grid.png", dpi=100,
+                          bbox_inches="standard")
+        with Image.open(out) as image:
+            assert image.size == (400, 200)
+        plt.close(fig)
+
+    def test_tuple_axes_and_non_current_figure(self, tmp_path):
+        from geneview.genometracks._export import save_figure
+        fig, ax = plt.subplots(figsize=(2, 1))
+        other, _ = plt.subplots()
+        plt.figure(other.number)
+        out = save_figure((ax,), tmp_path / "selected.svg",
+                          bbox_inches="standard")
+        with open(out) as handle:
+            content = handle.read()
+        assert "<svg" in content
+        assert 'width="144pt"' in content
+        assert 'height="72pt"' in content
+        plt.close(fig)
+        plt.close(other)
+
+    def test_axes_from_multiple_figures_are_rejected(self, tmp_path):
+        from geneview.genometracks._export import save_figure
+        fig1, ax1 = plt.subplots()
+        fig2, ax2 = plt.subplots()
+        out = tmp_path / "mixed.png"
+        with pytest.raises(ValueError, match="same Figure"):
+            save_figure([ax1, ax2], out)
+
+        assert not out.exists()
+        plt.close(fig1)
+        plt.close(fig2)
+
+    def test_tight_svg_contains_external_colorbar_and_legend(self, tmp_path):
+        from geneview.genometracks._export import save_figure
+        fig, ax = plt.subplots(figsize=(4, 2))
+        mappable = ax.imshow([[0, 1], [2, 3]])
+        line, = ax.plot([0, 1], [0, 1])
+        colorbar = fig.colorbar(mappable, ax=ax, label="Signal intensity")
+        fig.legend([line], ["Samples"], title="External samples", loc="upper left")
+        with matplotlib.rc_context({"svg.fonttype": "none"}):
+            out = save_figure([[ax], [colorbar.ax]], 
+                              tmp_path / "accessories.svg",
+                              bbox_inches="tight")
+            
+        with open(out) as handle:
+            content = handle.read()
+            
+        assert "Signal intensity" in content
+        assert "External samples" in content
+        assert "Samples" in content
+        plt.close(fig)
+
+    def test_transparent_export_restores_figure_patch(self, tmp_path):
+        from geneview.genometracks._export import save_figure
+        fig, ax = plt.subplots(figsize=(2, 1))
+        ax.plot([0, 1], [0, 1])
+        before = fig.patch.get_alpha()
+        out = save_figure(ax, tmp_path / "transparent.png", dpi=100,
+                          bbox_inches="standard", transparent=True)
+        assert fig.patch.get_alpha() == before
+        with Image.open(out) as image:
+            assert image.convert("RGBA").getpixel((0, 0))[3] == 0
+        plt.close(fig)
+
+    def test_invalid_format_and_vector_are_diagnosed(self, tmp_path):
+        from geneview.genometracks._export import save_figure
+        fig, ax = plt.subplots()
+        with pytest.raises(ValueError, match="Unsupported figure format"):
+            save_figure(ax, tmp_path / "figure.invalid")
+        with pytest.raises(TypeError, match="vector"):
+            save_figure(ax, tmp_path / "figure.png", vector="yes")
+        plt.close(fig)
 
 
 class TestSaveFigureFormatSwitch:
@@ -1635,3 +2186,111 @@ class TestVCFTrack:
         # pysam is available in test env, but let's check the method exists
         t = VCFTrack(filepath="dummy.vcf.gz")
         assert hasattr(t, '_import_pysam')
+
+
+class TestMultiViewDataAccessories:
+    region = GenomicInterval("chr1", 0, 300)
+
+    @staticmethod
+    def _data():
+        return pd.DataFrame({
+            "chrom": ["chr1"] * 3,
+            "start": [0, 100, 200],
+            "end": [100, 200, 300],
+            "sample_a": [1.0, 2.0, 4.0],
+            "sample_b": [0.0, 5.0, 100.0],
+        })
+
+    def test_grid_colorbars_are_real_artists_inside_canvas(self):
+        data = self._data()
+        views = [
+            [DataTrack(data, type="heatmap", colorbar=True)],
+            [DataTrack(data, type="gradient", colorbar=True)],
+        ]
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            axes = plot_tracks_grid(
+                views, regions=[self.region, self.region], style="nature",
+            )
+        fig = axes[0][0].figure
+        colorbars = [ax._gv_colorbar for ax in fig.axes if hasattr(ax, "_gv_colorbar")]
+        assert len(colorbars) == 2
+        assert not [warning for warning in caught
+                    if "exceed the figure bounds" in str(warning.message)]
+        for colorbar in colorbars:
+            assert colorbar.ax.yaxis.label.get_window_extent().x1 <= fig.bbox.x1
+        plt.close(fig)
+
+    def test_multi_section_shared_colorbar_uses_one_norm(self):
+        tracks = [
+            DataTrack(self._data(), type="heatmap", colorbar=True,
+                      colorbar_group="signal"),
+            DataTrack(self._data(), type="heatmap", colorbar=True,
+                      colorbar_group="signal"),
+        ]
+        axes = plot_tracks_multi(
+            [(tracks, self.region)], style="nature",
+        )
+        fig = axes[0].figure
+        colorbars = [ax._gv_colorbar for ax in fig.axes if hasattr(ax, "_gv_colorbar")]
+        assert len(colorbars) == 1
+        assert np.allclose(
+            axes[0].collections[0].get_facecolors()[4],
+            axes[1].collections[0].get_facecolors()[4],
+        )
+        plt.close(fig)
+
+    @pytest.mark.parametrize("layout", ["grid", "multi"])
+    def test_cross_view_shared_colorbar_uses_one_joint_norm(self, layout):
+        low = self._data().assign(sample_a=1.0, sample_b=2.0)
+        high = self._data().assign(sample_a=100.0, sample_b=200.0)
+        tracks = [
+            [DataTrack(low, type="heatmap", colorbar="shared",
+                       colorbar_label="Signal")],
+            [DataTrack(high, type="heatmap", colorbar="shared",
+                       colorbar_label="Signal")],
+        ]
+        if layout == "grid":
+            axes = plot_tracks_grid(
+                tracks, regions=[self.region, self.region], style="nature",
+            )
+            data_axes = [axes[0][0], axes[1][0]]
+        else:
+            data_axes = plot_tracks_multi(
+                [(tracks[0], self.region), (tracks[1], self.region)], style="nature",
+            )
+        fig = data_axes[0].figure
+        colorbars = [ax._gv_colorbar for ax in fig.axes if hasattr(ax, "_gv_colorbar")]
+        assert len(colorbars) == 1
+        norm = colorbars[0].mappable.norm
+        assert (norm.vmin, norm.vmax) == (1.0, 200.0)
+        # Equal normalized local minima must no longer look identical when the
+        # underlying values differ by two orders of magnitude.
+        assert not np.allclose(
+            data_axes[0].collections[0].get_facecolors()[0],
+            data_axes[1].collections[0].get_facecolors()[0],
+        )
+        plt.close(fig)
+
+    def test_grid_figure_legend_deduplicates_across_views(self):
+        columns = ["sample_a", "sample_b"]
+        views = [
+            [DataTrack(self._data(), value_columns=columns, groups=columns,
+                       legend="figure")],
+            [DataTrack(self._data(), value_columns=columns[::-1],
+                       groups=columns[::-1], legend="figure")],
+        ]
+        axes = plot_tracks_grid(
+            views, regions=[self.region, self.region], style="nature",
+        )
+        fig = axes[0][0].figure
+        assert len(fig.legends) == 1
+        assert [text.get_text() for text in fig.legends[0].get_texts()] == columns
+        assert fig.legends[0].get_window_extent().x1 <= fig.bbox.x1
+        colours = [
+            {line.get_label(): line.get_color() for line in view[0].lines}
+            for view in axes
+        ]
+        assert colours[0]["sample_a"] == colours[1]["sample_a"]
+        assert colours[0]["sample_b"] == colours[1]["sample_b"]
+        plt.close(fig)

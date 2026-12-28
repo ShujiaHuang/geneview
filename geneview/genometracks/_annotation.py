@@ -125,7 +125,7 @@ class AnnotationTrack(StackedTrack):
 
         super().__init__(
             data=data, stacking=stacking, name=name, height=height,
-            display_params=dp, **kwargs,
+            display_params=dp, _explicit_display_params=display_params, **kwargs,
         )
 
         self._feature_colors = dict(_DEFAULT_FEATURE_COLORS)

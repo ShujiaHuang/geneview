@@ -207,7 +207,7 @@ class DandelionTrack(Track):
 
         # Resolve style-driven visuals (line widths, colours, font sizes),
         # falling back to legacy constants when no plotstyle is active.
-        vis = resolve_style_visuals(getattr(self, "_gv_style", None))
+        vis = resolve_style_visuals(self._active_style())
         self._vis = vis
 
         # Fix the x-range up front so geometry-dependent helpers (fan spacing,
@@ -432,7 +432,7 @@ def dandelion_plot(
     figsize: Optional[Tuple[float, float]] = None,
     title: Optional[str] = None,
     show_title: bool = False,
-    style: Optional[str] = None,
+    style: Optional[Union[str, "PlotStyle"]] = None,
     ax=None,
     **kwargs,
 ):
@@ -459,10 +459,10 @@ def dandelion_plot(
         Plot title.
     show_title : bool
         Whether to show the track title panel.  Default ``False``.
-    style : str, optional
-        Name of a registered plot style (e.g. ``"nature"``, ``"science"``,
-        ``"cell"``).  Routes node borders, stems, connector/guide lines and
-        axis rules through the journal style.
+    style : str or PlotStyle, optional
+        Registered style name or PlotStyle instance.  Routes node borders,
+        stems, connector/guide lines and axis rules through the journal style
+        for this call only.
     ax : matplotlib Axes, optional
         Draw into this axes instead of creating a new figure.
     **kwargs
@@ -476,13 +476,8 @@ def dandelion_plot(
         snp_data, features=features, type=type, **kwargs,
     )
 
-    # Resolve the requested style so standalone rendering can route its
-    # visuals through the journal style too.
-    resolved_style = None
-    if style is not None:
-        from ..plotstyle import get_style as _get_style
-        resolved_style = _get_style(style)
-        track._gv_style = resolved_style
+    from ..plotstyle import resolve_style as _resolve_style
+    resolved_style = _resolve_style(style) if style is not None else None
 
     if ax is not None:
         if region is None:
@@ -495,8 +490,11 @@ def dandelion_plot(
                 max(0, region.start - int(span * 0.02)),
                 region.end + int(span * 0.02),
             )
-        ax.set_xlim(region.start, region.end)
-        track.draw(ax, region)
+        from ..plotstyle import use_style as _use_style
+        from ._track_plot import _temporary_track_state
+        with _use_style(resolved_style), _temporary_track_state([track]):
+            ax.set_xlim(region.start, region.end)
+            track.draw(ax, region)
         return ax
 
     from ._track_plot import plot_tracks
@@ -517,6 +515,6 @@ def dandelion_plot(
         figsize=figsize or (12, track._figure_height_inches()),
         title=title,
         show_title=show_title,
-        style=style,
+        style=resolved_style,
     )
     return axes[0] if isinstance(axes, list) else axes

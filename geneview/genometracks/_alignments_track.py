@@ -219,8 +219,10 @@ class AlignmentsTrack(StackedTrack):
         dp = {"fontsize": 7}
         if display_params:
             dp.update(display_params)
-        super().__init__(data=None, name=name, height=height, display_params=dp,
-                         **kwargs)
+        super().__init__(
+            data=None, name=name, height=height, display_params=dp,
+            _explicit_display_params=display_params, **kwargs,
+        )
 
         self.filepath = filepath
         self.is_paired = is_paired
@@ -945,7 +947,10 @@ class BAMCoverageTrack(Track):
         dp = {"fontsize": 8}
         if display_params:
             dp.update(display_params)
-        super().__init__(name=name, height=height, display_params=dp, **kwargs)
+        super().__init__(
+            name=name, height=height, display_params=dp,
+            _explicit_display_params=display_params, **kwargs,
+        )
 
         self.filepath = filepath
         self.reference = reference

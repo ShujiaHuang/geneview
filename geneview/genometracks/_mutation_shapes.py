@@ -54,8 +54,8 @@ def resolve_style_visuals(style=None) -> dict:
     Parameters
     ----------
     style : PlotStyle or None
-        The resolved plot style (see :mod:`geneview.plotstyle`).  Tracks store
-        this on ``self._gv_style`` when ``plot_tracks(style=...)`` is used.
+        The resolved plot style (see :mod:`geneview.plotstyle`), supplied by
+        the track's active-style context for the duration of drawing.
 
     Returns
     -------

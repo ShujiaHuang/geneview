@@ -103,7 +103,10 @@ class VCFTrack(Track):
         dp = {"fontsize": 7}
         if display_params:
             dp.update(display_params)
-        super().__init__(name=name, height=height, display_params=dp, **kwargs)
+        super().__init__(
+            name=name, height=height, display_params=dp,
+            _explicit_display_params=display_params, **kwargs,
+        )
 
         self.filepath = filepath
         self.color_fn = color_fn or _default_variant_color

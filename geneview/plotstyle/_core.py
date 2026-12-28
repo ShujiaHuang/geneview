@@ -324,8 +324,12 @@ def list_styles() -> List[str]:
 # Apply / context-manager helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_style(name_or_style: Union[str, PlotStyle]) -> PlotStyle:
-    """Accept either a name string or a PlotStyle and return a PlotStyle."""
+def resolve_style(name_or_style: Union[str, PlotStyle]) -> PlotStyle:
+    """Resolve a registered style name or return a PlotStyle unchanged.
+
+    This is the common validation boundary for plotting functions that accept
+    ``style=``.  It does not apply the style or change global state.
+    """
     if isinstance(name_or_style, PlotStyle):
         return name_or_style
     if isinstance(name_or_style, str):
@@ -349,7 +353,7 @@ def apply_style(name_or_style: Union[str, PlotStyle]) -> PlotStyle:
     PlotStyle
         The resolved style that was applied.
     """
-    style = _resolve_style(name_or_style)
+    style = resolve_style(name_or_style)
     matplotlib.rcParams.update(style.to_rc_params())
     _set_active_style(style)
     return style
@@ -383,7 +387,7 @@ def use_style(name_or_style: Union[str, PlotStyle, None]):
     if name_or_style is None:
         yield None
         return
-    style = _resolve_style(name_or_style)
+    style = resolve_style(name_or_style)
     prev_active = _ACTIVE_STYLE
     _set_active_style(style)
     try:

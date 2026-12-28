@@ -7,9 +7,10 @@ Demonstrates the new multi-view layout functions ported from genomeview:
     - ``plot_tracks_multi`` — stack sections from different regions vertically
 
 Useful for comparing loci, samples, or conditions in a single figure.
-The grid figures also show two journal touches: automatic ``a/b/c`` panel
-labels (``panel_labels=True``) and the one-line raster/vector export switch
-(``FMT``) via :func:`save_figure`.
+The grid figures also show automatic sizing, section titles, aligned tracks,
+shared axes/color scales, caller-owned GridSpec embedding, automatic ``a/b/c``
+panel labels, and the one-line raster/vector export switch (``FMT``) via
+:func:`save_figure`.
 
 Run:  python examples/scripts/genome_tracks_multi_view.py
 """
@@ -74,14 +75,15 @@ axes = plot_tracks_grid(
     [view_left, view_right],
     regions=[region_left, region_right],
     columns=2,
-    figsize=(20, 6),
+    width="auto",
+    height="auto",
     title="Side-by-Side Comparison: Two Regions on chr7",
+    section_titles=["26.50-26.80 Mb", "27.00-27.30 Mb"],
+    align_tracks=True,
     style=STYLE,
     panel_labels=True,   # auto a/b sub-panel tags (case/size follow STYLE)
 )
-out = save_figure(axes[0][0],
-                  os.path.join(FIG_DIR, "genome_tracks_multi_view_grid.png"),
-                  fmt=FMT)
+out = save_figure(axes, os.path.join(FIG_DIR, "genome_tracks_multi_view_grid.png"), fmt=FMT)
 plt.close("all")
 print(f"[INFO] Saved: {os.path.basename(out)}")
 
@@ -108,14 +110,15 @@ axes = plot_tracks_grid(
     views_4,
     regions=regions_4,
     columns=2,
-    figsize=(20, 12),
+    width="auto",
+    height="auto",
     title="2×2 Grid: Four chr7 Regions",
+    section_titles=[f"Region {i + 1}" for i in range(4)],
+    align_tracks=True,
     style=STYLE,
     panel_labels=True,   # auto a/b/c/d sub-panel tags
 )
-out = save_figure(axes[0][0],
-                  os.path.join(FIG_DIR, "genome_tracks_multi_view_grid2x2.png"),
-                  fmt=FMT)
+out = save_figure(axes, os.path.join(FIG_DIR, "genome_tracks_multi_view_grid2x2.png"), fmt=FMT)
 plt.close("all")
 print(f"[INFO] Saved: {os.path.basename(out)}")
 
@@ -139,20 +142,22 @@ sections = [
 
 axes = plot_tracks_multi(
     sections,
+    width="auto",
+    height="auto",
     title="Multi-Region Stacked View",
+    section_titles=["Region A", "Region B"],
+    align_tracks=True,
     style=STYLE,
 )
-fig = plt.gcf()
-fig.savefig(
-    os.path.join(FIG_DIR, "genome_tracks_multi_view_stacked.png"),
-    dpi=150, bbox_inches="tight",
+out = save_figure(
+    axes, os.path.join(FIG_DIR, "genome_tracks_multi_view_stacked.png"), fmt=FMT,
 )
 plt.close("all")
-print(f"[INFO] Saved: genome_tracks_multi_view_stacked.png")
+print(f"[INFO] Saved: {os.path.basename(out)}")
 
 
 # ---------------------------------------------------------------------------
-# 4. plot_tracks_grid with DataTrack and AnnotationTrack combined
+# 4. Shared x/y axes and one joint heatmap normalization across two samples
 # ---------------------------------------------------------------------------
 BEDGRAPH_FILE = os.path.join(DATA_DIR, "coverage.bedgraph")
 try:
@@ -162,32 +167,70 @@ except Exception:
     has_bedgraph = False
 
 if has_bedgraph:
-    region_d = GenomicInterval("chr19", 49_300_000, 49_500_000)
+    region_d = region_left
+    low_data = bg_data.copy()
+    high_data = bg_data.copy()
+    high_data["value"] = high_data["value"] * 2
 
     view_data = [
-        gtrack,
-        DataTrack(bg_data, name="Coverage", type="line"),
-        AnnotationTrack(cpg_data, name="CpG", stacking="squish"),
+        GenomeAxisTrack(),
+        DataTrack(low_data, name="Coverage A", type="line"),
+        DataTrack(low_data, name="Signal A", type="heatmap",
+                  colorbar="shared", colorbar_label="Coverage"),
     ]
     view_annot = [
         GenomeAxisTrack(),
-        AnnotationTrack(cpg_data, name="CpG Full", stacking="squish"),
+        DataTrack(high_data, name="Coverage B", type="line"),
+        DataTrack(high_data, name="Signal B", type="heatmap",
+                  colorbar="shared", colorbar_label="Coverage"),
     ]
 
     axes = plot_tracks_grid(
         [view_data, view_annot],
-        regions=[region_d, GenomicInterval("chr7", 26_500_000, 26_800_000)],
+        regions=[region_d, region_d],
         columns=2,
-        figsize=(20, 8),
-        title="Mixed Track Types in Grid Layout",
+        width="auto",
+        height="auto",
+        title="Shared Axes and Colour Scale Across Samples",
+        section_titles=["Sample A", "Sample B"],
+        align_tracks=True,
+        share_x=True,
+        share_y=True,
         style=STYLE,
     )
-    fig = plt.gcf()
-    fig.savefig(
-        os.path.join(FIG_DIR, "genome_tracks_multi_view_mixed.png"),
-        dpi=150, bbox_inches="tight",
-    )
+    out = save_figure(axes, os.path.join(FIG_DIR, "genome_tracks_multi_view_mixed.png"), fmt=FMT)
     plt.close("all")
-    print(f"[INFO] Saved: genome_tracks_multi_view_mixed.png")
+    print(f"[INFO] Saved: {os.path.basename(out)}")
+
+
+# ---------------------------------------------------------------------------
+# 5. Embed a grid in a caller-owned Figure without moving its sibling Axes
+# ---------------------------------------------------------------------------
+external_fig = plt.figure(figsize=(12, 5))
+outer = external_fig.add_gridspec(1, 2, width_ratios=[2, 1])
+sibling_ax = external_fig.add_subplot(outer[0, 1])
+sibling_ax.plot([0, 1], [0, 1], color="#5B8DB8")
+sibling_ax.set(title="Caller-owned sibling", xlabel="Predictor", ylabel="Response")
+
+embedded_views = [
+    [GenomeAxisTrack(), AnnotationTrack(cpg_data, name="CpG A", stacking="squish")],
+    [GenomeAxisTrack(), AnnotationTrack(cpg_data, name="CpG B", stacking="squish")],
+]
+embedded_axes = plot_tracks_grid(
+    embedded_views,
+    regions=[region_left, region_left],
+    gridspec=outer[0, 0],
+    section_titles=["Sample A", "Sample B"],
+    align_tracks=True,
+    share_x=True,
+    style=STYLE,
+)
+out = save_figure(
+    [embedded_axes, [sibling_ax]],
+    os.path.join(FIG_DIR, "genome_tracks_multi_view_embedded.png"),
+    fmt=FMT,
+)
+plt.close(external_fig)
+print(f"[INFO] Saved: {os.path.basename(out)}")
 
 print("[INFO] Multi-view examples complete.")

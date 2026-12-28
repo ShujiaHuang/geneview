@@ -1030,7 +1030,13 @@ DataTrack(
     aggregation="mean", # Aggregation: "mean", "median", "sum", "min", "max"
     show_sample_names=False,  # Show sample names on heatmap (Gviz default: FALSE)
     separator=0,       # Separator line width between heatmap rows (0=none)
-    legend=False,      # Show legend for groups
+    legend=False,      # False, True/"inside", "right", or "figure"
+    colorbar=False,    # False, True/"track", or "shared"
+    colorbar_label=None,
+    colorbar_group=None,
+    colorbar_range=None,  # Optional explicit (vmin, vmax)
+    transformation_label=None,  # Scale description; does not transform data
+    legend_title=None,
     name="Data",
     height=1.5,
     display_params=None,
@@ -1211,15 +1217,93 @@ dtrack = DataTrack(data, window=50, aggregation="sum")
 dtrack = DataTrack(data, window=50, aggregation="max")
 ```
 
-### Legend
+### Legends and Continuous Colorbars
 
-Show a legend for grouped data:
+For grouped line-like data, `legend=True` (equivalently, `"inside"`) keeps the
+legacy in-panel legend. Use `"right"` for a track-external legend or `"figure"`
+for one deduplicated figure-level legend:
 
 ```python
-dtrack = DataTrack(data, type="line", groups=["A", "A", "B", "B"],
-                   legend=True,
-                   display_params={"group_colors": ["#0080FF", "#DC0000"]})
+columns = ["sample_A", "sample_B", "sample_C"]
+dtrack = DataTrack(
+    data, type="line", value_columns=columns, groups=columns,
+    legend="right", legend_title="Samples",
+)
+
+# One shared figure legend; reversed column order retains sample colours.
+tracks = [
+    DataTrack(data, value_columns=columns, groups=columns, legend="figure"),
+    DataTrack(
+        data, value_columns=columns[::-1], groups=columns[::-1],
+        legend="figure",
+    ),
+]
+axes = plot_tracks(tracks, region=region, style="nature")
 ```
+
+Figure legends preserve first-appearance order and remove repeated labels.
+Default categorical colours are assigned by sample name across participating
+tracks, including tracks in different grid views. Explicit colours still take
+precedence; assigning different explicit colours to the same legend label raises
+`ValueError` instead of displaying an ambiguous key. Colour-only heatmaps do not
+create an empty categorical legend.
+
+Heatmap and gradient tracks support native matplotlib colorbars:
+
+```python
+heatmap = DataTrack(
+    data, type="heatmap", name="Expression",
+    colorbar=True, colorbar_label="Expression",
+)
+
+# Ticks and normalization use transformed values; the label documents them.
+log_track = DataTrack(
+    data, type="heatmap", name="Signal",
+    transformation=np.log2, transformation_label="log2(value)",
+    colorbar=True, colorbar_label="Signal",
+)
+# Resulting label: "Signal (log2(value))"
+
+# Fix the scale explicitly when comparing with an external reference.
+fixed_scale = DataTrack(
+    data, type="heatmap", colorbar=True, colorbar_range=(0, 10),
+)
+```
+
+By default, a colorbar uses finite values in the currently visible region after
+`transformation`. For `type="gradient"`, each sample is transformed first and
+then averaged, matching the rendered values. `transformation_label` only adds a
+unit/scale description; it does not apply a transformation.
+
+Use `colorbar="shared"` to give all compatible participating tracks one
+normalization and one colorbar. `colorbar_group="name"` provides named sharing,
+including normalization with group members that do not themselves display a
+colorbar:
+
+```python
+shared = [
+    DataTrack(data_a, type="heatmap", name="Control",
+              colorbar="shared", colorbar_label="Signal"),
+    DataTrack(data_b, type="heatmap", name="Treatment",
+              colorbar="shared", colorbar_label="Signal"),
+]
+axes = plot_tracks(shared, region=region)
+```
+
+The shared range is the union of the members' visible, transformed finite
+values, unless a common `colorbar_range` is supplied. Sharing requires the same
+colormap, `transformation_label`, explicit colorbar label, and explicit range;
+incompatible combinations raise `ValueError` rather than silently splitting the
+group. In multi-view layouts, numerical colorbar sharing is scoped to tracks
+within each view, while a figure legend can be shared across views.
+
+Automatic Figure sizing measures colorbar ticks/labels and external/figure
+legends along with the tracks. Explicit dimensions remain unchanged. When
+embedding with `plot_tracks(ax=...)`, `add=True`, or `panel_only=True`, only
+`legend="inside"` is managed by the track; requesting a colorbar or a
+right/figure legend raises `ValueError` without changing the external Figure,
+target Axes, or sibling Axes. In that mode, create separate legend/colorbar
+artists in the caller-owned layout.
 
 ### Grid Lines
 
@@ -2287,16 +2371,16 @@ Export track data to common genomic file formats using `export_tracks`:
 from geneview.genometracks import export_tracks
 
 # Export AnnotationTrack to BED
-export_tracks(atrack, "features.bed", format="bed")
+export_tracks(atrack, "features.bed", fmt="bed")
 
 # Export DataTrack to bedGraph
-export_tracks(dtrack, "signal.bedgraph", format="bedgraph")
+export_tracks(dtrack, "signal.bedgraph", fmt="bedgraph")
 
 # Export DataTrack to WIG
-export_tracks(dtrack, "signal.wig", format="wig")
+export_tracks(dtrack, "signal.wig", fmt="wig")
 
 # Export GeneRegionTrack to GFF
-export_tracks(grtrack, "genes.gff", format="gff")
+export_tracks(grtrack, "genes.gff", fmt="gff")
 ```
 
 | Format | Output Columns |
@@ -2304,7 +2388,13 @@ export_tracks(grtrack, "genes.gff", format="gff")
 | `bed` | chrom, start, end, name, score, strand |
 | `gff` | chrom, source, feature, start (1-based), end, score, strand, frame, attributes |
 | `bedgraph` | chrom, start, end, value |
-| `wig` | fixedStep or variableStep WIG format |
+| `wig` | variableStep position, value; declarations preserve each interval's span |
+
+Coordinates use geneview's zero-based, half-open representation in Python. BED
+and bedGraph retain that convention; GFF3 and WIG output is one-based. GFF3
+writes standard `ID` / `Name` attributes with percent-encoding and uses `.` for
+missing optional values. WIG starts a new declaration whenever chromosome or
+span changes, so unequal-width intervals round-trip without coordinate loss.
 
 ### save_figure()
 
@@ -2322,17 +2412,32 @@ save_figure(axes, "output.svg")
 
 # Explicit format override
 save_figure(axes, "output", fmt="eps")
+
+# Exact canvas size: output pixels = figsize * dpi (no tight-crop resizing)
+save_figure(axes, "output.png", dpi=300, bbox_inches="standard")
+
+# Nested Axes returned by plot_tracks_grid() can be passed directly
+save_figure(grid_axes, "comparison.pdf", vector=True)
 ```
 
 **Parameters:**
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `axes` | required | Axes list from `plot_tracks()` or single Axes |
-| `filepath` | required | Output file path |
-| `dpi` | `150` | Resolution for raster formats |
-| `fmt` | `None` | Explicit format (`"png"`, `"pdf"`, `"svg"`, `"eps"`); auto-detected if `None` |
-| `bbox_inches` | `"tight"` | Passed to `Figure.savefig` |
+| `axes` | required | Single Axes or flat/nested Axes iterables from track plots; all must share one Figure |
+| `filepath` | required | Output path (`str` or path-like) |
+| `dpi` | active style (`300` for built-in styles) | Raster resolution; explicit values override the style |
+| `fmt` | `None` | `png`, `jpg`/`jpeg`, `tif`/`tiff`, `pdf`, `svg`, `eps`, or `ps`; inferred from the path if `None` |
+| `bbox_inches` | active style (`"tight"` for built-in styles) | `"tight"` includes visible accessories with padding; `"standard"` preserves exact canvas dimensions; Bbox objects are also accepted |
+| `vector` | `None` | `True` selects a vector format, `False` a raster format; explicit `fmt` takes precedence |
+| `**kwargs` | — | Additional `Figure.savefig` options such as `transparent`, `facecolor`, and `metadata` |
+
+The helper saves the Figure that owns the supplied Axes, not whichever Figure
+happens to be current. Saving does not change its size or subplot geometry.
+Use the default tight bounding box for figures with external colorbars and
+legends; use `"standard"` when an exact journal canvas is required and ensure
+all artists already fit inside it. Inputs spanning multiple Figures are
+rejected rather than silently exporting only the first one.
 
 ---
 
@@ -2370,10 +2475,16 @@ plot_tracks(
     region=None,         # GenomicInterval (auto-detected if None)
     sizes=None,          # Relative heights for each track
     title=None,          # Main figure title
-    figsize=None,        # Figure size (width, height) in inches
+    figsize=None,        # Exact figure size (width, height) in inches
+    width=None,          # Exact width, "auto", or None (automatic)
+    height=None,         # Exact height, "auto", or None (automatic)
+    max_width="style",   # Automatic-width cap; number, "style", or None
+    max_height=None,     # Automatic-height cap; number or None
+    units="in",          # Units for width/height/maximums: in, mm, or cm
     extend_left=0,       # Extend left boundary (int bp or float fraction)
     extend_right=0,      # Extend right boundary
     show_title=True,     # Show track title panels
+    style=None,          # Registered style name or PlotStyle object
     reverse_strand=False, # Flip x-axis (3' on left)
     ax=None,             # Existing axes to plot into (single track only)
     cex=None,            # Global font expansion factor
@@ -2388,9 +2499,53 @@ plot_tracks(
 # Returns: list of matplotlib Axes
 ```
 
+### Plot Styles and State Isolation
+
+Pass either a registered style name or a `PlotStyle` instance. The same style
+boundary is used by `plot_tracks()`, `plot_tracks_grid()`,
+`plot_tracks_multi()`, `lolliplot()`, and `dandelion_plot()`.
+
+```python
+from geneview.plotstyle import PlotStyle
+
+custom = PlotStyle(
+    name="my_track_style",
+    tracks_feature_fontsize=8,
+    tracks_linewidth=0.5,
+)
+axes = plot_tracks([gtrack, atrack], region=region, style=custom)
+```
+
+For parameters controlled by a plot style, precedence is:
+
+1. display keyword arguments passed to the plotting call;
+2. explicit track parameters supplied through constructor kwargs,
+   `display_params`, `set_param()`, or `set_params()`;
+3. the requested `PlotStyle`;
+4. track class defaults.
+
+Style, call-level display parameters, `cex`, `ylim`, colour schemes, and
+highlight/mutation render state are scoped to the current call. Track objects,
+matplotlib `rcParams`, and the previously active style are restored after both
+successful rendering and exceptions. A track can therefore be reused with a
+different style without retaining parameters from the earlier figure, and
+repeated `cex` calls do not multiply its stored fontsize cumulatively.
+
+```python
+plot_tracks([gtrack], region=region, style="nature", cex=1.5)
+plot_tracks([gtrack], region=region, style="science")  # independent render
+```
+
+With `style=None`, plotting preserves the historical track display defaults
+and the caller's current matplotlib/style context. Direct `track.draw()` calls
+also honour an enclosing `use_style(...)` context.
+
 ### Custom Track Sizes
 
-Control the relative height of each track:
+Control the relative height of each track. The values remain unnormalised when
+automatic figure height is calculated, so adding tracks or increasing a size
+produces additional physical space instead of rescaling every track back into
+the same Figure height:
 
 ```python
 axes = plot_tracks(
@@ -2400,11 +2555,59 @@ axes = plot_tracks(
 )
 ```
 
-### Custom Figure Size
+### Figure Size and Units
+
+Use `figsize=(width, height)` for an exact size in inches, or control the two
+dimensions independently with `width` and `height`. A numeric value is exact;
+`"auto"` and `None` leave that dimension to the layout engine.
 
 ```python
+# Exact width, automatic height
+axes = plot_tracks([gtrack, atrack], region=region, width=120, units="mm")
+
+# Exact height, automatic width
+axes = plot_tracks([gtrack, atrack], region=region, height=6, units="cm")
+
+# Both dimensions fixed; figsize remains the matplotlib-compatible shorthand
 axes = plot_tracks([gtrack, atrack], region=region, figsize=(16, 6))
 ```
+
+Journal styles provide a default **maximum** for automatic width, not a target
+size that explicit user dimensions must match. Explicit dimensions therefore
+take precedence over the style width. Use `max_width` or `max_height` to bound
+an automatic dimension, and `max_width=None` to disable the style width cap.
+
+```python
+# Automatic width no greater than 150 mm; explicit 200 mm is also allowed
+axes = plot_tracks([gtrack, atrack], region=region,
+                   style="nature", max_width=150, units="mm")
+axes = plot_tracks([gtrack, atrack], region=region,
+                   style="nature", width=200, units="mm")
+```
+
+For Figures created by `plot_tracks()`, `plot_tracks_grid()`, or
+`plot_tracks_multi()`, automatic dimensions are measured with the active
+matplotlib renderer. Track height weights, main and per-track titles, visible
+tick labels, legends, numerical colorbars, panel labels, physical margins, and
+inter-view spacing contribute to the layout. Compact content can therefore produce a Figure smaller
+than the journal width, while longer horizontal titles can increase automatic
+width and long rotated titles can increase automatic height. In a grid, each
+occupied column and row is sized from the most demanding view it contains;
+stacked multi-region sections use the same measurement engine.
+
+A user-supplied numeric maximum is not used to silently clip an explicit
+dimension: combinations such as `width=8, max_width=7` raise `ValueError`.
+`figsize` is mutually exclusive with the new dimension and maximum arguments.
+The `units` value applies only to those new arguments; `figsize` is always in
+inches. If measured labels still extend beyond the canvas—for example because
+an automatic dimension reached its maximum or an explicit dimension is too
+small—`plot_tracks()` emits a `UserWarning` without changing explicit sizes.
+
+When plotting into an existing Axes with `ax`, `add=True`, or
+`panel_only=True`, the caller owns all Figure and GridSpec geometry. The new
+size arguments raise `ValueError` in this mode. Legacy `figsize` remains
+accepted for compatibility but is ignored with a `UserWarning`; geneview does
+not resize the Figure or move sibling Axes.
 
 ### Main Title
 
@@ -2451,7 +2654,8 @@ fig.savefig("output.png", dpi=300, bbox_inches="tight")
 
 ### Font Scaling (cex)
 
-Globally expand or shrink all text:
+Globally expand or shrink all text for the current render. The scaling does
+not accumulate when the same track is plotted again:
 
 ```python
 axes = plot_tracks([gtrack, grtrack], cex=1.5)  # 150% font size
@@ -2534,7 +2738,7 @@ axes[-1].axvline(pos, color="red", linestyle="--", alpha=0.7)
 
 ## Multi-View Layouts
 
-Render multiple independent genomic views in a single figure. Ported from genomeview’s `ViewRow` (side-by-side) and `Document` (stacked multi-region) concepts.
+Render multiple independent genomic views in a single figure. Ported from genomeview’s `ViewRow` (side-by-side) and `Document` (stacked multi-region) concepts. The runnable [multi-view example](../examples/scripts/genome_tracks_multi_view.py) demonstrates automatic sizing, aligned tracks, shared axes and colour scales, nested-Axes export, and caller-owned GridSpec embedding.
 
 ### plot_tracks_grid() — Side-by-Side Views
 
@@ -2563,7 +2767,8 @@ axes = plot_tracks_grid(
         GenomicInterval("chr7", 27_000_000, 27_300_000),
     ],
     columns=2,
-    figsize=(20, 6),
+    width="auto",
+    height="auto",
     title="Side-by-Side Comparison",
 )
 ```
@@ -2574,9 +2779,20 @@ axes = plot_tracks_grid(
 |-----------|---------|-------------|
 | `views` | required | List of track lists, one per column |
 | `regions` | `None` | One `GenomicInterval` per view (auto-derived if `None`) |
-| `columns` | `2` | Number of grid columns |
-| `figsize` | `None` | Figure size `(w, h)` in inches |
-| `title` | `None` | Main figure title |
+| `columns` | `2` | Maximum number of occupied grid columns |
+| `figsize` | `None` | Exact figure size `(w, h)` in inches |
+| `width`, `height` | `None` | Independent exact or `"auto"` dimensions |
+| `max_width` | `"style"` | Automatic-width cap; `None` disables it |
+| `max_height` | `None` | Optional automatic-height cap |
+| `units` | `"in"` | Units for independent dimensions and caps (`in`, `mm`, or `cm`) |
+| `title` | `None` | Main figure title, above all view-level titles |
+| `section_titles` | `None` | One optional title per view; an empty entry still reserves its title row when another view has a title |
+| `fontsize_section` | style | View-title font size |
+| `align_tracks` | `False` | Equalize compatible corresponding track heights within each row |
+| `share_x` | `False` | Share x-axes within each row; requires the same resolved region across that row |
+| `share_y` | `False` | Share corresponding non-row-based DataTrack y-axes within each row |
+| `gridspec` | `None` | Existing `GridSpec` or `SubplotSpec` cell to render into |
+| `panel_labels` | `None` | `True` for sequential labels, or a custom label list |
 
 ### plot_tracks_multi() — Stacked Multi-Region
 
@@ -2603,8 +2819,94 @@ axes = plot_tracks_multi(
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `sections` | required | List of `(track_list, region)` tuples |
-| `figsize` | `None` | Figure size |
-| `title` | `None` | Main title (shown on first section) |
+| `figsize` | `None` | Exact figure size `(w, h)` in inches |
+| `width`, `height` | `None` | Independent exact or `"auto"` dimensions |
+| `max_width` | `"style"` | Automatic-width cap; `None` disables it |
+| `max_height` | `None` | Optional automatic-height cap |
+| `units` | `"in"` | Units for independent dimensions and caps (`in`, `mm`, or `cm`) |
+| `title` | `None` | Main title above all stacked section titles |
+| `section_titles` | `None` | One optional title per section |
+| `fontsize_section` | style | Section-title font size |
+| `align_tracks` | `False` | Equalize compatible corresponding track heights across all sections |
+| `share_x` | `False` | Share x-axes across all sections; requires one common resolved region |
+| `share_y` | `False` | Share corresponding non-row-based DataTrack y-axes across all sections |
+| `gridspec` | `None` | Existing `GridSpec` or `SubplotSpec` cell to render into |
+| `panel_labels` | `None` | `True` for sequential labels, or a custom label list |
+
+### Aligned tracks, shared axes, and shared colour scales
+
+Both functions use the same renderer-measured layout engine. Alignment is
+opt-in and compares tracks at the same position only when their concrete track
+type and configured `height` match. It raises the content-derived minimum
+height to the largest required by the corresponding tracks; different
+configured heights remain different because they represent explicit user
+intent. In a multi-column grid row, internal blank compensation preserves the
+corresponding tracks' physical heights even when their sibling tracks differ.
+
+```python
+region = GenomicInterval("chr7", 26_500_000, 26_800_000)
+axes = plot_tracks_grid(
+    [view_left, view_right],
+    regions=[region, region],       # required for share_x=True
+    title="Whole-figure title",
+    section_titles=["Sample A", "Sample B"],
+    align_tracks=True,
+    share_x=True,
+    share_y=True,                   # corresponding numeric DataTracks only
+    style="nature",
+)
+```
+
+`share_x=True` is deliberately strict: all views in its scope must resolve to
+the same `(chrom, start, end)`, otherwise the call raises `ValueError` rather
+than implying that different loci have one coordinate system. The grid scope
+is each row; the multi scope is all sections. `share_y=True` links
+corresponding DataTracks except heatmaps and gradients, whose y-axis encodes
+rows rather than numeric values. Matching explicit `ylim` values take
+precedence; otherwise the union of the visible ranges is used. Conflicting
+explicit limits raise `ValueError`.
+
+For heatmap/gradient tracks, `colorbar="shared"` or a common `colorbar_group`
+now creates one colorbar across grid views or stacked sections. Its range is
+the union of all visible transformed values, unless an explicit compatible
+`colorbar_range` is supplied. Colormap, transformation label, colorbar label,
+and explicit ranges must be compatible across the group.
+
+### Embed in an existing GridSpec
+
+Pass `gridspec=...` to either multi-view function to use a caller-owned
+`GridSpec` or one of its `SubplotSpec` cells:
+
+```python
+import matplotlib.pyplot as plt
+
+fig = plt.figure(figsize=(10, 4))
+outer = fig.add_gridspec(1, 2)
+sibling_ax = fig.add_subplot(outer[0, 1])
+
+view_axes = plot_tracks_grid(
+    [view_left, view_right],
+    regions=[region, region],
+    gridspec=outer[0, 0],
+    section_titles=["A", "B"],
+    align_tracks=True,
+    share_x=True,
+)
+```
+
+Embedding does not create another Figure and does not change the external
+Figure size, `subplotpars`, target cell, or sibling Axes geometry. The layout
+engine adjusts only its new nested GridSpec. Because external colorbars and
+track-right/figure legends require additional Axes or whole-figure margin
+space, they are rejected in this mode; use inside legends and create any
+external accessory Axes explicitly in the caller's layout. Independent sizing
+arguments belong to owned Figures and cannot be combined with `gridspec`.
+
+Both multi-view functions preserve explicit dimensions on owned Figures. If a
+cap or explicit size is too small for the measured labels, they emit a
+`UserWarning` instead of silently resizing the requested Figure. The separate
+`plot_tracks(ax=...)` embedding path likewise leaves external geometry
+untouched.
 
 ---
 

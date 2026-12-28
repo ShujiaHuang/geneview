@@ -217,7 +217,7 @@ geneview admixture -i output.5.Q -p population.txt \
 
 ## `tracks` — Genome browser-style tracks
 
-Builds a stacked track figure for a genomic region. Tracks are drawn in the order the flags appear; the repeatable flags (`-a`, `-g`, `-d`, `-b`, `--bam-coverage`, `--vcf`) can be given multiple times.
+Builds a stacked track figure for a genomic region. Repeatable file-backed tracks (`-a`, `-g`, `-d`, `-b`, `--bam-coverage`, `--vcf`) are drawn in the order their flags appear, including when different flag types are interleaved. The optional ideogram and genome axis remain scaffolding at the top; a sequence track is appended last. Repeating the same flag also preserves each occurrence's position.
 
 ```bash
 # Ideogram + annotation + gene model + coverage
@@ -231,6 +231,17 @@ geneview tracks --region chr14:66.9M-66.91M \
     -b illumina.chr14.bam --aln-type pileup --paired --aln-color gray \
     --bam-coverage illumina.chr14.bam --coverage-type fill \
     --reference chr14.fa -o vcf_bam_tracks.png
+
+# Renderer-measured automatic size, with an 80 mm upper width bound
+geneview tracks --region chr7:26490000-26720000 \
+    -d coverage.bedgraph -a cpg_islands.bed \
+    --width auto --height auto --max-width 80 --units mm \
+    --title "Coverage and CpG islands" --style nature -o tracks_auto.pdf
+
+# Exact independent dimensions; unlike --figsize, values use --units
+geneview tracks --region chr7:26490000-26720000 \
+    -a cpg_islands.bed --width 12 --height 6 --units cm \
+    --facecolor white --dpi 300 -o tracks_exact.png
 ```
 
 ![Genome tracks](../examples/figures/genome_tracks_basic.png)
@@ -270,6 +281,21 @@ geneview tracks --region chr14:66.9M-66.91M \
 | `--vcf-color-by` | `allele` / `quality` | `allele` |
 | `--highlight-fill / --highlight-alpha` | Highlight color / opacity | `#FFF3BF` / `0.3` |
 
+**Figure and layout**
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--title` | Main figure title | — |
+| `--reverse-strand` | Reverse the genomic x-axis | off |
+| `--cex` | Global track-text expansion factor | no scaling |
+| `--width / --height` | Independent exact dimensions or `auto`; numeric values use `--units` | `auto` / `auto` |
+| `--max-width` | Automatic-width cap: a number, `style`, or `none` | `style` |
+| `--max-height` | Automatic-height cap: a number or `none` | `none` |
+| `--units` | `in`, `inch`, `inches`, `mm`, or `cm` for independent dimensions and caps | `in` |
+| `--figsize W H` | Legacy exact width and height in inches; mutually exclusive with independent dimensions/caps and non-inch units | auto layout |
+
+Automatic dimensions are measured by the Python plotting API from track weights and visible content. A journal style supplies an upper width cap, not a canvas that must be filled. Explicit dimensions are never clipped by the style; an explicit dimension that conflicts with a smaller explicit cap is rejected. `--facecolor` is applied to the saved canvas, and `--dpi` controls raster resolution. PDF/SVG/EPS/PS output stays vector.
+
 ---
 
 ## Applying a plot style
@@ -289,7 +315,8 @@ Available styles: `geneview` (default), `nature`, `science`, `cell`. See the [Pl
 ## Exit codes & error handling
 
 - `0` — success.
-- `1` — any error (unreadable input, invalid region, unknown column/chromosome, plotting failure, ...). A short `[ERROR] <message>` is printed to stderr.
+- `1` — runtime or validation error (unreadable input, invalid region, unknown column/chromosome, incompatible dimensions, plotting failure, ...). A short `[ERROR] <message>` is printed to stderr.
+- `2` — command-line syntax error reported by `argparse` (unknown flag, missing required flag, or a value outside a declared `choices` list).
 
 Examples of clear validation messages:
 

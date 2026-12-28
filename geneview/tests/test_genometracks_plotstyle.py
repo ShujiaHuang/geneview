@@ -12,9 +12,12 @@ import matplotlib.pyplot as plt
 
 from geneview.genometracks import (
     plot_tracks, GenomeAxisTrack, AnnotationTrack, DataTrack,
-    GeneRegionTrack, AlignmentsTrack, GenomicInterval,
+    GeneRegionTrack, AlignmentsTrack, GenomicInterval, HighlightTrack,
+    plot_tracks_grid, plot_tracks_multi,
 )
-from geneview.plotstyle import get_style, list_styles, use_style
+from geneview.plotstyle import (
+    PlotStyle, get_active_style, get_style, list_styles, use_style,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -59,6 +62,222 @@ def _make_tracks(sample_data, sample_annotations):
     ]
 
 
+_MISSING = object()
+_TRANSIENT_ATTRS = (
+    "_gv_style", "_ylim", "_row_ylim", "_vis", "_target_ids",
+    "_scheme_color_map", "_scheme_group_col", "_gv_color_norm",
+    "_gv_mappable", "_gv_category_colors",
+)
+
+
+def _track_snapshot(track):
+    return (
+        track.display_params(),
+        track._explicit_params.copy(),
+        {name: getattr(track, name, _MISSING) for name in _TRANSIENT_ATTRS},
+    )
+
+
+def _assert_track_restored(track, snapshot):
+    display_params, explicit_params, attrs = snapshot
+    assert track.display_params() == display_params
+    assert track._explicit_params == explicit_params
+    for name, value in attrs.items():
+        if value is _MISSING:
+            assert not hasattr(track, name), f"{name} leaked after plotting"
+        else:
+            assert getattr(track, name) is value
+
+
+class TestTrackParamOverrides:
+    """Styles affect rendered artists without mutating reusable tracks."""
+
+    @pytest.mark.parametrize("style_name", ["nature", "geneview"])
+    def test_title_panel_background(self, sample_annotations, region, style_name):
+        style = get_style(style_name)
+        track = AnnotationTrack(sample_annotations)
+        before = _track_snapshot(track)
+        axes = plot_tracks([track], region=region, style=style_name)
+        title_ax = axes[0].figure.axes[0]
+        assert title_ax.get_facecolor() == matplotlib.colors.to_rgba(
+            style.tracks_title_bg,
+        )
+        _assert_track_restored(track, before)
+        plt.close("all")
+
+    def test_fontsize_overridden(self, region):
+        style = get_style("nature")
+        track = GenomeAxisTrack(ticks_at=[2_000_000, 2_020_000])
+        before = _track_snapshot(track)
+        axes = plot_tracks([track], region=region, style="nature")
+        assert axes[0].texts
+        assert {text.get_fontsize() for text in axes[0].texts} == {
+            style.tracks_feature_fontsize,
+        }
+        _assert_track_restored(track, before)
+        plt.close("all")
+
+    def test_axis_color_overridden(self, sample_data, region):
+        style = get_style("science")
+        track = DataTrack(sample_data, type="line")
+        before = _track_snapshot(track)
+        axes = plot_tracks([track], region=region, style="science")
+        assert axes[0].spines["left"].get_edgecolor() == matplotlib.colors.to_rgba(
+            style.tracks_axis_color,
+        )
+        _assert_track_restored(track, before)
+        plt.close("all")
+
+    def test_lwd_overridden(self, sample_data, region):
+        style = get_style("cell")
+        track = DataTrack(sample_data, type="line")
+        before = _track_snapshot(track)
+        axes = plot_tracks([track], region=region, style="cell")
+        assert axes[0].lines[0].get_linewidth() == style.tracks_linewidth
+        _assert_track_restored(track, before)
+        plt.close("all")
+
+
+# ---------------------------------------------------------------------------
+# Test: explicit user parameters and state isolation
+# ---------------------------------------------------------------------------
+
+class TestUserKwargsOverrideStyle:
+    """Explicit parameters win over style defaults for the current render."""
+
+    @pytest.mark.parametrize("explicit_kind", ["kwargs", "display_params", "set_param"])
+    def test_track_explicit_fontsize_wins(self, region, explicit_kind):
+        options = {"ticks_at": [2_000_000, 2_020_000]}
+        if explicit_kind == "kwargs":
+            options["fontsize"] = 20
+        elif explicit_kind == "display_params":
+            options["display_params"] = {"fontsize": 20}
+        track = GenomeAxisTrack(**options)
+        if explicit_kind == "set_param":
+            track.set_param("fontsize", 20)
+        before = _track_snapshot(track)
+        axes = plot_tracks([track], region=region, style="nature")
+        assert {text.get_fontsize() for text in axes[0].texts} == {20}
+        _assert_track_restored(track, before)
+        plt.close("all")
+
+    def test_call_kwarg_overrides_style_without_persisting(self, region):
+        track = GenomeAxisTrack(ticks_at=[2_000_000, 2_020_000])
+        before = _track_snapshot(track)
+        axes = plot_tracks([track], region=region, style="nature", fontsize=20)
+        assert {text.get_fontsize() for text in axes[0].texts} == {20}
+        _assert_track_restored(track, before)
+        plt.close("all")
+
+    def test_custom_style_object(self, region):
+        custom = PlotStyle(
+            name="track_object_test",
+            tracks_feature_fontsize=13,
+            tracks_linewidth=1.25,
+        )
+        track = GenomeAxisTrack(ticks_at=[2_000_000, 2_020_000])
+        before = _track_snapshot(track)
+        axes = plot_tracks([track], region=region, style=custom)
+        assert {text.get_fontsize() for text in axes[0].texts} == {13}
+        assert axes[0].lines[0].get_linewidth() == 1.25
+        _assert_track_restored(track, before)
+        plt.close("all")
+
+
+class TestTransientState:
+
+    def test_repeated_cex_does_not_accumulate(self, region):
+        track = GenomeAxisTrack(ticks_at=[2_000_000, 2_020_000])
+        before = _track_snapshot(track)
+        for _ in range(2):
+            axes = plot_tracks([track], region=region, style="nature", cex=2)
+            assert {text.get_fontsize() for text in axes[0].texts} == {12}
+            _assert_track_restored(track, before)
+            plt.close("all")
+
+    def test_scheme_ylim_and_highlight_state_restored(
+        self, sample_data, sample_annotations, region,
+    ):
+        annotation = AnnotationTrack(
+            sample_annotations.assign(gene_name=["A", "B", "A", "B"]),
+        )
+        data = DataTrack(sample_data, type="line")
+        highlight = HighlightTrack(
+            [annotation],
+            regions=[GenomicInterval("chr7", 2_005_000, 2_010_000)],
+        )
+        old_style = get_style("cell")
+        old_targets = {"existing"}
+        data._gv_style = old_style
+        data._ylim = (-5, 5)
+        highlight._target_ids = old_targets
+        snapshots = [_track_snapshot(t) for t in (annotation, data, highlight)]
+        plot_tracks(
+            [highlight, data], region=region, style="nature",
+            scheme="genes", ylim=(0, 2), fontsize=20,
+        )
+        for track, snapshot in zip((annotation, data, highlight), snapshots):
+            _assert_track_restored(track, snapshot)
+        assert data._gv_style is old_style
+        assert highlight._target_ids is old_targets
+        plt.close("all")
+
+    def test_exception_restores_track_rcparams_and_active_style(
+        self, region, monkeypatch,
+    ):
+        track = GenomeAxisTrack(ticks_at=[2_000_000, 2_020_000])
+        before = _track_snapshot(track)
+        active_before = get_active_style()
+        rc_before = matplotlib.rcParams.copy()
+
+        def fail_draw(ax, draw_region):
+            raise RuntimeError("draw failed")
+
+        monkeypatch.setattr(track, "draw", fail_draw)
+        with pytest.raises(RuntimeError, match="draw failed"):
+            plot_tracks(
+                [track], region=region, style="nature", cex=2, fontsize=20,
+            )
+        _assert_track_restored(track, before)
+        assert get_active_style() is active_before
+        assert matplotlib.rcParams["axes.titlesize"] == rc_before["axes.titlesize"]
+        plt.close("all")
+
+    def test_outer_style_context_is_restored(self, region):
+        track = GenomeAxisTrack(ticks_at=[2_000_000, 2_020_000])
+        with use_style("science") as outer:
+            rc_before = matplotlib.rcParams["axes.titlesize"]
+            plot_tracks([track], region=region, style="nature")
+            assert get_active_style() is outer
+            assert matplotlib.rcParams["axes.titlesize"] == rc_before
+        plt.close("all")
+
+    def test_data_track_row_ylim_restored(self, sample_data, region):
+        track = DataTrack(sample_data, type="heatmap")
+        track._row_ylim = (9, 10)
+        before = _track_snapshot(track)
+        plot_tracks([track], region=region, style="nature")
+        _assert_track_restored(track, before)
+        plt.close("all")
+
+    @pytest.mark.parametrize("layout", ["grid", "multi"])
+    def test_multi_view_style_object_and_state_restored(self, region, layout):
+        custom = PlotStyle(
+            name=f"{layout}_object_test", tracks_feature_fontsize=20,
+        )
+        track = GenomeAxisTrack(ticks_at=[2_000_000, 2_020_000])
+        before = _track_snapshot(track)
+        if layout == "grid":
+            axes = plot_tracks_grid(
+                [[track]], regions=[region], columns=1, style=custom,
+            )[0]
+        else:
+            axes = plot_tracks_multi([([track], region)], style=custom)
+        assert {text.get_fontsize() for text in axes[0].texts} == {20}
+        _assert_track_restored(track, before)
+        plt.close("all")
+
+
 # ---------------------------------------------------------------------------
 # Test: style parameter accepted
 # ---------------------------------------------------------------------------
@@ -90,13 +309,13 @@ class TestStyleParamAccepted:
 # ---------------------------------------------------------------------------
 
 class TestFigureSize:
-    """Figure dimensions should reflect the style's tracks_figsize_width."""
+    """Automatic width follows content up to the style's maximum."""
 
     def test_default_width(self, sample_data, sample_annotations, region):
         tracks = _make_tracks(sample_data, sample_annotations)
         axes = plot_tracks(tracks, region=region, style=None)
         fig = plt.gcf()
-        assert fig.get_size_inches()[0] == 12.0
+        assert 0 < fig.get_size_inches()[0] < 12.0
         plt.close("all")
 
     def test_nature_width(self, sample_data, sample_annotations, region):
@@ -104,7 +323,7 @@ class TestFigureSize:
         axes = plot_tracks(tracks, region=region, style="nature")
         fig = plt.gcf()
         style = get_style("nature")
-        assert fig.get_size_inches()[0] == style.tracks_figsize_width
+        assert 0 < fig.get_size_inches()[0] <= style.tracks_figsize_width
         plt.close("all")
 
     def test_science_width(self, sample_data, sample_annotations, region):
@@ -112,7 +331,7 @@ class TestFigureSize:
         axes = plot_tracks(tracks, region=region, style="science")
         fig = plt.gcf()
         style = get_style("science")
-        assert fig.get_size_inches()[0] == style.tracks_figsize_width
+        assert 0 < fig.get_size_inches()[0] <= style.tracks_figsize_width
         plt.close("all")
 
     def test_cell_width(self, sample_data, sample_annotations, region):
@@ -120,7 +339,7 @@ class TestFigureSize:
         axes = plot_tracks(tracks, region=region, style="cell")
         fig = plt.gcf()
         style = get_style("cell")
-        assert fig.get_size_inches()[0] == style.tracks_figsize_width
+        assert 0 < fig.get_size_inches()[0] <= style.tracks_figsize_width
         plt.close("all")
 
     def test_explicit_figsize_overrides_style(self, sample_data, sample_annotations, region):
@@ -129,71 +348,6 @@ class TestFigureSize:
         fig = plt.gcf()
         assert fig.get_size_inches()[0] == 10.0
         assert fig.get_size_inches()[1] == 5.0
-        plt.close("all")
-
-
-# ---------------------------------------------------------------------------
-# Test: track display params overridden by style
-# ---------------------------------------------------------------------------
-
-class TestTrackParamOverrides:
-    """Style should cascade into track display parameters."""
-
-    def test_title_panel_bg_nature(self, sample_data, sample_annotations, region):
-        style = get_style("nature")
-        tracks = _make_tracks(sample_data, sample_annotations)
-        # Trigger the style override
-        plot_tracks(tracks, region=region, style="nature")
-        # After plot_tracks, tracks should have the style's title bg
-        for track in tracks:
-            assert track.get_param("background_title") == style.tracks_title_bg
-        plt.close("all")
-
-    def test_title_panel_bg_default(self, sample_data, sample_annotations, region):
-        style = get_style("geneview")
-        tracks = _make_tracks(sample_data, sample_annotations)
-        plot_tracks(tracks, region=region, style="geneview")
-        for track in tracks:
-            assert track.get_param("background_title") == style.tracks_title_bg
-        plt.close("all")
-
-    def test_fontsize_overridden(self, sample_data, sample_annotations, region):
-        style = get_style("nature")
-        tracks = _make_tracks(sample_data, sample_annotations)
-        plot_tracks(tracks, region=region, style="nature")
-        for track in tracks:
-            assert track.get_param("fontsize") == style.tracks_feature_fontsize
-        plt.close("all")
-
-    def test_axis_color_overridden(self, sample_data, sample_annotations, region):
-        style = get_style("science")
-        tracks = _make_tracks(sample_data, sample_annotations)
-        plot_tracks(tracks, region=region, style="science")
-        for track in tracks:
-            assert track.get_param("col_axis") == style.tracks_axis_color
-        plt.close("all")
-
-    def test_lwd_overridden(self, sample_data, sample_annotations, region):
-        style = get_style("cell")
-        tracks = _make_tracks(sample_data, sample_annotations)
-        plot_tracks(tracks, region=region, style="cell")
-        for track in tracks:
-            assert track.get_param("lwd") == style.tracks_linewidth
-        plt.close("all")
-
-
-# ---------------------------------------------------------------------------
-# Test: user kwargs override style
-# ---------------------------------------------------------------------------
-
-class TestUserKwargsOverrideStyle:
-    """User-provided kwargs in plot_tracks should take priority over style."""
-
-    def test_kwarg_overrides_style(self, sample_data, sample_annotations, region):
-        tracks = _make_tracks(sample_data, sample_annotations)
-        plot_tracks(tracks, region=region, style="nature", fontsize=20)
-        for track in tracks:
-            assert track.get_param("fontsize") == 20
         plt.close("all")
 
 

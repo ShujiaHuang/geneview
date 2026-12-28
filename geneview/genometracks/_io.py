@@ -12,6 +12,7 @@ All readers return pandas DataFrames with standardized column names.
 
 import os
 from typing import Optional, Union
+from urllib.parse import unquote
 
 from collections import OrderedDict
 
@@ -133,7 +134,8 @@ def _parse_gff_attributes(attr_series: pd.Series) -> pd.DataFrame:
                 item = item.strip()
                 if "=" in item:
                     key, value = item.split("=", 1)
-                    record[key.strip()] = value.strip()
+                    key = {"ID": "id", "Name": "name"}.get(key.strip(), key.strip())
+                    record[key] = unquote(value.strip())
         else:
             # GTF format: key "value"; key "value"
             for item in attrs_str.split(";"):
@@ -144,6 +146,7 @@ def _parse_gff_attributes(attr_series: pd.Series) -> pd.DataFrame:
                         key = parts[0].strip()
                         value = parts[1].strip().strip('"').strip("'")
                         record[key] = value
+
         records.append(record)
 
     return pd.DataFrame(records)
@@ -283,10 +286,8 @@ def read_bigbed(
     try:
         import pyBigWig
     except ImportError:
-        raise ImportError(
-            "The 'pyBigWig' package is required to read BigBed files. "
-            "Install it with: pip install pyBigWig"
-        )
+        raise ImportError("The 'pyBigWig' package is required to read BigBed files. "
+                          "Install it with: pip install pyBigWig")
 
     bb = pyBigWig.open(filepath)
     if not bb.isBigBed():
@@ -372,10 +373,8 @@ def open_alignment_file(
     try:
         import pysam
     except ImportError:
-        raise ImportError(
-            "The 'pysam' package is required to read BAM/CRAM files. "
-            "Install it with: pip install pysam"
-        )
+        raise ImportError("The 'pysam' package is required to read BAM/CRAM files. "
+                          "Install it with: pip install pysam")
 
     if mode is None:
         mode = "rc" if str(filepath).lower().endswith(".cram") else "rb"
@@ -564,6 +563,7 @@ def read_wig(filepath: str, nrows: Optional[int] = None) -> pd.DataFrame:
                     value = float(line)
                 except ValueError:
                     continue
+                
                 records.append({
                     "chrom": chrom,
                     "start": start,
@@ -583,6 +583,7 @@ def read_wig(filepath: str, nrows: Optional[int] = None) -> pd.DataFrame:
                         value = float(parts[1])
                     except ValueError:
                         continue
+                    
                     records.append({
                         "chrom": chrom,
                         "start": pos,
@@ -609,10 +610,12 @@ def _parse_wig_header(line: str) -> dict:
     parts = line.split(None, 1)
     if len(parts) < 2:
         return params
+    
     for item in parts[1].split():
         if "=" in item:
             key, value = item.split("=", 1)
             params[key.strip()] = value.strip()
+    
     return params
 
 
@@ -640,10 +643,8 @@ def read_fasta(
     try:
         import pysam
     except ImportError:
-        raise ImportError(
-            "The 'pysam' package is required to read FASTA files. "
-            "Install it with: pip install pysam"
-        )
+        raise ImportError("The 'pysam' package is required to read FASTA files. "
+                          "Install it with: pip install pysam")
 
     fa = pysam.FastaFile(filepath)
     try:
@@ -651,6 +652,7 @@ def read_fasta(
             seq = fa.fetch(region.chrom, region.start, region.end)
         else:
             seq = fa.fetch(fa.references[0])
+            
         return seq.upper()
     finally:
         fa.close()
@@ -919,6 +921,7 @@ def read_auto(filepath: str, nrows: Optional[int] = None) -> pd.DataFrame:
             df.columns = [c.lower().strip() for c in df.columns]
             if {"chrom", "start", "end"}.issubset(set(df.columns)):
                 return df
+            
         except Exception:
             pass
 

@@ -95,8 +95,8 @@ class HighlightTrack(RangeTrack):
             ])
 
         super().__init__(
-            data=regions, name=name, height=1.0,
-            display_params=dp, **kwargs,
+            data=regions, name=name, height=1.0, display_params=dp,
+            _explicit_display_params=display_params, **kwargs,
         )
 
         self.track_list = track_list or []

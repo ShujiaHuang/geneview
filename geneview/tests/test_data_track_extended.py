@@ -14,7 +14,7 @@ from geneview.genometracks._base import GenomicInterval
 from geneview.genometracks._track_plot import plot_tracks
 from geneview.genometracks._export import export_tracks
 from geneview.genometracks._annotation import AnnotationTrack
-from geneview.genometracks._io import read_wig
+from geneview.genometracks._io import read_gff, read_wig
 
 
 def _make_data(n=30, chrom="chr7", seed=42):
@@ -196,12 +196,71 @@ class TestExportTracks:
             "chrom": ["chr1"],
             "start": [100],
             "end": [200],
-            "value": [1.5],
+            "value": [1.5]
         })
         with tempfile.NamedTemporaryFile(suffix=".bdg", delete=False) as f:
             result = export_tracks(df, f.name, fmt="bedgraph")
+
         assert os.path.exists(result)
         os.unlink(result)
+
+    def test_export_wig_preserves_unequal_spans(self, tmp_path):
+        data = pd.DataFrame({
+            "chrom": ["chr1", "chr1", "chr1", "chr2"],
+            "start": [100, 200, 300, 400],
+            "end": [110, 230, 360, 450],
+            "value": [1.5, 2.5, 3.5, 4.5],
+        })
+        path = tmp_path / "unequal.wig"
+        export_tracks(data, path, fmt="wig")
+        pd.testing.assert_frame_equal(read_wig(path), data)
+        content = path.read_text()
+        assert "variableStep chrom=chr1 span=30" in content
+        assert "variableStep chrom=chr1 span=60" in content
+        assert "201\t2.5" in content
+        assert "301\t3.5" in content
+
+    def test_export_wig_rejects_nonpositive_span(self, tmp_path):
+        data = pd.DataFrame({
+            "chrom": ["chr1"], "start": [100], "end": [100], "value": [1.0],
+        })
+        path = tmp_path / "invalid.wig"
+        with pytest.raises(ValueError, match="positive"):
+            export_tracks(data, path, fmt="wig")
+        assert not path.exists()
+
+    def test_export_gff3_attributes_and_missing_values(self, tmp_path):
+        data = pd.DataFrame({
+            "chrom": ["chr1"], "start": [100], "end": [200],
+            "feature": ["exon"], "id": ["tx;1"], "name": ["feature A"],
+            "score": [np.nan], "strand": [np.nan], "frame": [np.nan],
+        })
+        path = tmp_path / "features.gff3"
+        export_tracks(data, path, fmt="gff")
+        fields = path.read_text().splitlines()[1].split("\t")
+        assert fields[3:8] == ["101", "200", ".", ".", "."]
+        assert fields[8] == "ID=tx%3B1;Name=feature%20A"
+        restored = read_gff(path)
+        assert restored.loc[0, "start"] == 100
+        assert restored.loc[0, "end"] == 200
+        assert restored.loc[0, "id"] == "tx;1"
+        assert restored.loc[0, "name"] == "feature A"
+
+    def test_export_bed_fills_missing_optional_values(self, tmp_path):
+        data = pd.DataFrame({
+            "chrom": ["chr1"], "start": [100], "end": [200],
+            "name": [None], "score": [np.nan], "strand": [None],
+        })
+        path = tmp_path / "missing.bed"
+        export_tracks(data, path, fmt="bed")
+        assert path.read_text() == "chr1\t100\t200\t.\t0\t.\n"
+
+    @pytest.mark.parametrize("fmt", ["bed", "gff", "bedgraph", "wig"])
+    def test_export_requires_coordinate_columns(self, tmp_path, fmt):
+        path = tmp_path / ("missing." + fmt)
+        with pytest.raises(ValueError, match="Missing required column"):
+            export_tracks(pd.DataFrame({"value": [1.0]}), path, fmt=fmt)
+        assert not path.exists()
 
 
 class TestReadWig:

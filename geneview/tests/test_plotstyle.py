@@ -17,6 +17,7 @@ from geneview.plotstyle import (
     PlotStyle,
     apply_style,
     use_style,
+    resolve_style,
     get_style,
     list_styles,
     register_style,
@@ -66,6 +67,20 @@ class TestRegistry:
         register_style(custom)
         assert "_test_custom" in list_styles()
         assert get_style("_test_custom") is custom
+
+
+class TestResolveStyle:
+
+    def test_registered_name(self):
+        assert resolve_style("nature") is get_style("nature")
+
+    def test_object_returned_unchanged(self):
+        custom = PlotStyle(name="_resolve_obj_test")
+        assert resolve_style(custom) is custom
+
+    def test_invalid_type_raises(self):
+        with pytest.raises(TypeError, match="style name.*PlotStyle"):
+            resolve_style(42)
 
 
 # ---------------------------------------------------------------------------

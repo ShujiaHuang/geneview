@@ -172,6 +172,9 @@ def _resolve_alias(key: str) -> str:
     return _DP_ALIASES.get(key, key)
 
 
+_EXPLICIT_PARAMS_UNSET = object()
+
+
 # Registry of class-specific display parameter overrides (populated by subclasses)
 _CLASS_DISPLAY_PARAM_OVERRIDES: Dict[str, Dict[str, Any]] = {}
 
@@ -236,6 +239,7 @@ class Track(ABC):
         name: str = "Track",
         height: float = 1.0,
         display_params: Optional[Dict[str, Any]] = None,
+        _explicit_display_params: Any = _EXPLICIT_PARAMS_UNSET,
         **kwargs,
     ):
         self.name = name
@@ -244,9 +248,20 @@ class Track(ABC):
         if display_params:
             for k, v in display_params.items():
                 self._dp[_resolve_alias(k)] = v
-        # All remaining kwargs become display parameters (Gviz convention)
+        # All remaining kwargs become display parameters (Gviz convention).
+        # Subclasses that merge their defaults into ``display_params`` pass the
+        # original user mapping separately so style precedence remains exact.
+        explicit = (
+            display_params if _explicit_display_params is _EXPLICIT_PARAMS_UNSET
+            else _explicit_display_params
+        )
+        self._explicit_params = {
+            _resolve_alias(k) for k in (explicit or {})
+        }
         for k, v in kwargs.items():
-            self._dp[_resolve_alias(k)] = v
+            key = _resolve_alias(k)
+            self._dp[key] = v
+            self._explicit_params.add(key)
 
     def get_param(self, key: str, default: Any = None) -> Any:
         """Get a display parameter value (supports Gviz-style aliases)."""
@@ -264,13 +279,15 @@ class Track(ABC):
         return getattr(self, "_gv_style", None) or get_active_style()
 
     def set_param(self, key: str, value: Any) -> None:
-        """Set a display parameter value (supports Gviz-style aliases)."""
-        self._dp[_resolve_alias(key)] = value
+        """Set a user display parameter (supports Gviz-style aliases)."""
+        key = _resolve_alias(key)
+        self._dp[key] = value
+        self._explicit_params.add(key)
 
     def set_params(self, params: Dict[str, Any]) -> None:
-        """Set multiple display parameters at once."""
+        """Set multiple user display parameters at once."""
         for k, v in params.items():
-            self._dp[_resolve_alias(k)] = v
+            self.set_param(k, v)
 
     def display_params(self) -> Dict[str, Any]:
         """Return a copy of all current display parameters."""

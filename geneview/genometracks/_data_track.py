@@ -16,6 +16,7 @@ import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.collections import PolyCollection, PatchCollection
+from matplotlib.cm import ScalarMappable
 
 from ._base import NumericTrack, GenomicInterval
 
@@ -88,8 +89,24 @@ class DataTrack(NumericTrack):
     aggregation : str
         Aggregation method for windowed/grouped data: "mean", "median",
         "sum", "min", "max". Default is "mean".
-    legend : bool
-        If True and groups are set, show a legend. Default is False.
+    legend : bool or {"inside", "right", "figure"}
+        Show a grouped-data legend. True and "inside" place it inside the
+        track; "right" places it beside the track; "figure" combines labels
+        from all participating tracks into one figure-level legend.
+    colorbar : bool or {"track", "shared"}
+        Draw a numerical colorbar for heatmap/gradient values. "shared"
+        uses one normalization and colorbar for compatible tracks.
+    colorbar_label : str, optional
+        Label for the numerical colorbar. Defaults to the track name.
+    colorbar_group : str, optional
+        Share normalization and one colorbar with tracks in the same group.
+    colorbar_range : tuple of float, optional
+        Explicit ``(vmin, vmax)`` for color mapping and colorbar ticks.
+    transformation_label : str, optional
+        Description appended to the colorbar label, for example
+        ``"log2(expression)"``. Ticks always use transformed values.
+    legend_title : str, optional
+        Title for an inside, track-right, or shared figure legend.
     name : str
         Track name. Default is "Data".
     height : float
@@ -131,7 +148,13 @@ class DataTrack(NumericTrack):
         window: Optional[Union[int, str]] = None,
         window_size: Optional[int] = None,
         aggregation: str = "mean",
-        legend: bool = False,
+        legend: Union[bool, str] = False,
+        colorbar: Union[bool, str] = False,
+        colorbar_label: Optional[str] = None,
+        colorbar_group: Optional[str] = None,
+        colorbar_range: Optional[Tuple[float, float]] = None,
+        transformation_label: Optional[str] = None,
+        legend_title: Optional[str] = None,
         smooth_span: float = 0.3,
         name: str = "Data",
         height: float = 1.5,
@@ -178,7 +201,8 @@ class DataTrack(NumericTrack):
 
         super().__init__(
             data=data, value_columns=value_columns, name=name,
-            height=height, display_params=dp, **kwargs,
+            height=height, display_params=dp,
+            _explicit_display_params=display_params, **kwargs,
         )
 
         self.plot_type = type_str
@@ -193,7 +217,48 @@ class DataTrack(NumericTrack):
         self.window = window
         self.window_size = window_size
         self.aggregation = aggregation
-        self.legend = legend
+        original_legend = legend
+        original_colorbar = colorbar
+        legend_mode = "inside" if legend is True else legend
+        if legend_mode is False or legend_mode is None:
+            legend_mode = "none"
+        if legend_mode not in ("none", "inside", "right", "figure"):
+            raise ValueError(
+                "legend must be False, True, 'inside', 'right', or 'figure'."
+            )
+        colorbar_mode = "track" if colorbar is True else colorbar
+        if colorbar_mode is False or colorbar_mode is None:
+            colorbar_mode = "none"
+        if colorbar_mode not in ("none", "track", "shared"):
+            raise ValueError("colorbar must be False, True, 'track', or 'shared'.")
+        uses_colour_scale = (
+            colorbar_mode != "none" or colorbar_group is not None
+            or colorbar_range is not None
+        )
+        if uses_colour_scale and type_str not in ("heatmap", "gradient"):
+            raise ValueError(
+                "colorbar, colorbar_group and colorbar_range are supported "
+                "only for heatmap and gradient tracks."
+            )
+        if colorbar_range is not None:
+            if len(colorbar_range) != 2:
+                raise ValueError("colorbar_range must contain exactly (vmin, vmax).")
+            vmin, vmax = (float(value) for value in colorbar_range)
+            if not np.isfinite([vmin, vmax]).all() or vmin >= vmax:
+                raise ValueError("colorbar_range must be finite and satisfy vmin < vmax.")
+            colorbar_range = (vmin, vmax)
+
+        # Preserve the public constructor values for backwards compatibility;
+        # rendering uses the normalized private modes.
+        self.legend = original_legend
+        self._legend_mode = legend_mode
+        self.colorbar = original_colorbar
+        self._colorbar_mode = colorbar_mode
+        self.colorbar_label = colorbar_label
+        self.colorbar_group = colorbar_group
+        self.colorbar_range = colorbar_range
+        self.transformation_label = transformation_label
+        self.legend_title = legend_title
         self.smooth_span = smooth_span
         # When set (by heatmap/gradient), the track owns a row-based y-range and
         # ``_format_y_axis`` must not override it with the value range.
@@ -290,9 +355,14 @@ class DataTrack(NumericTrack):
 
         self._format_y_axis(ax, region)
 
-        # Draw legend if requested
-        if self.legend and self.groups is not None:
-            ax.legend(loc="upper right", fontsize=6, framealpha=0.8)
+        # Draw the legacy in-panel legend only when labelled artists exist.
+        # Colour-only heatmaps have no categorical handles; sample names belong
+        # on their y-axis rather than in an empty legend.
+        if self._legend_mode == "inside" and self.groups is not None:
+            handles, labels = ax.get_legend_handles_labels()
+            if handles:
+                ax.legend(handles, labels, loc="upper right", title=self.legend_title,
+                          fontsize=6, framealpha=0.8)
 
     def _format_y_axis(self, ax, region: Optional[GenomicInterval] = None):
         """Format the y-axis with appropriate labels."""
@@ -313,6 +383,55 @@ class DataTrack(NumericTrack):
             ax.yaxis.set_major_locator(plt.MaxNLocator(3))
         ax.tick_params(axis="y", labelsize=7, colors=self.get_param("col_axis", "#666666"))
         ax.set_xticklabels([])
+
+    def _get_color_values(self, region: GenomicInterval) -> np.ndarray:
+        """Return finite, transformed values that drive this track's colours."""
+        sub = self.subset(region)
+        if sub is None or len(sub) == 0:
+            return np.array([], dtype=float)
+        sub = sub.sort_values("start", kind="stable")
+        arrays = self._get_value_arrays(sub)
+        if not arrays:
+            return np.array([], dtype=float)
+        matrix = np.array([values for _, values in arrays])
+        values = np.nanmean(matrix, axis=0) if self.plot_type == "gradient" else matrix.ravel()
+        return values[np.isfinite(values)]
+
+    def _get_color_cmap(self):
+        """Return the colormap used by heatmap or gradient rendering."""
+        if self.plot_type == "heatmap":
+            return plt.get_cmap(self.get_param("heatmap_cmap", _HEATMAP_CMAP))
+        return LinearSegmentedColormap.from_list(
+            "gradient", self.gradient_colors, N=self.ncolor,
+        )
+
+    def _get_color_norm(self, values) -> Normalize:
+        """Resolve explicit, shared, or track-local colour normalization."""
+        shared = getattr(self, "_gv_color_norm", None)
+        if shared is not None:
+            return shared
+        finite = np.asarray(values)[np.isfinite(values)]
+        if self.colorbar_range is not None:
+            return Normalize(vmin=self.colorbar_range[0], vmax=self.colorbar_range[1])
+        if len(finite) == 0:
+            return Normalize(vmin=0, vmax=1)
+        vmin = float(np.min(finite))
+        vmax = float(np.max(finite))
+        if vmin == vmax:
+            vmax = vmin + 1
+        return Normalize(vmin=vmin, vmax=vmax)
+
+    def _set_color_mappable(self, norm, cmap) -> None:
+        """Retain a call-scoped mappable for the plot orchestrator's colorbar."""
+        self._gv_mappable = ScalarMappable(norm=norm, cmap=cmap)
+        self._gv_mappable.set_array([])
+
+    def get_colorbar_label(self) -> str:
+        """Return the transformed-value description used beside a colorbar."""
+        label = self.colorbar_label or self.name
+        if self.transformation_label:
+            label = f"{label} ({self.transformation_label})"
+        return label
 
     def _get_value_arrays(self, data: pd.DataFrame) -> List[Tuple[str, np.ndarray]]:
         """Get value columns and their arrays, applying transformation if set."""
@@ -399,8 +518,17 @@ class DataTrack(NumericTrack):
             st = self._active_style()
             pal = getattr(st, "tracks_categorical_palette", None) if st is not None else None
             if pal:
-                return list(islice(cycle(pal), n))
-        return [col] * n
+                colors = list(islice(cycle(pal), n))
+            else:
+                colors = [col] * n
+        else:
+            colors = [col] * n
+        shared = getattr(self, "_gv_category_colors", None)
+        if shared is not None:
+            for name, color in zip(self.value_columns, colors):
+                shared.setdefault(name, color)
+            return [shared[name] for name in self.value_columns]
+        return colors
 
     def _draw_line(self, ax, data, region, _precomputed=None):
         """Draw data as line plot."""
@@ -494,12 +622,8 @@ class DataTrack(NumericTrack):
         # Build 2D array (samples x positions)
         matrix = np.array([vals[order] for _, vals in value_arrays])
 
-        # Normalize to 0-1 for colormap (Gviz: .z2icol approach)
-        vmin = np.nanmin(matrix)
-        vmax = np.nanmax(matrix)
-        if vmin == vmax:
-            vmax = vmin + 1
-        norm = Normalize(vmin=vmin, vmax=vmax)
+        norm = self._get_color_norm(matrix)
+        self._set_color_mappable(norm, cmap)
 
         n_samples = matrix.shape[0]
         n_positions = matrix.shape[1]
@@ -562,11 +686,8 @@ class DataTrack(NumericTrack):
         matrix = np.array([vals[order] for _, vals in value_arrays])
         avg = np.nanmean(matrix, axis=0)
 
-        vmin = np.nanmin(avg)
-        vmax = np.nanmax(avg)
-        if vmin == vmax:
-            vmax = vmin + 1
-        norm = Normalize(vmin=vmin, vmax=vmax)
+        norm = self._get_color_norm(avg)
+        self._set_color_mappable(norm, cmap)
 
         # Draw each averaged bin as a single-row rectangle at its real interval.
         rects = []
@@ -671,11 +792,7 @@ class DataTrack(NumericTrack):
 
     def _draw_stairs_post(self, ax, data, region, _precomputed=None):
         """Draw stair-step plot, horizontal first then vertical (Gviz type 's')."""
-        col = self.get_param("col", "#0080FF")
-        if isinstance(col, list):
-            colors = col
-        else:
-            colors = [col] * len(self.value_columns)
+        colors = self._multi_series_colors(self.get_param("col", "#0080FF"))
         lwd = self.get_param("lwd", 1.5)
         alpha = self.get_param("alpha", 1.0)
         midpoints = self._get_midpoints(data)
@@ -688,11 +805,7 @@ class DataTrack(NumericTrack):
 
     def _draw_stairs_pre(self, ax, data, region, _precomputed=None):
         """Draw stair-step plot, vertical first then horizontal (Gviz type 'S')."""
-        col = self.get_param("col", "#0080FF")
-        if isinstance(col, list):
-            colors = col
-        else:
-            colors = [col] * len(self.value_columns)
+        colors = self._multi_series_colors(self.get_param("col", "#0080FF"))
         lwd = self.get_param("lwd", 1.5)
         alpha = self.get_param("alpha", 1.0)
         midpoints = self._get_midpoints(data)

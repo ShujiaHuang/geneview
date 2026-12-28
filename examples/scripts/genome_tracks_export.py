@@ -94,11 +94,10 @@ print("All export_tracks examples complete.")
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from geneview.genometracks import (
-    GenomeAxisTrack, GenomicInterval, plot_tracks, save_figure,
-)
+from geneview.genometracks import GenomeAxisTrack, GenomicInterval, plot_tracks, plot_tracks_grid, save_figure
 
 FIG_DIR = os.path.join(os.path.dirname(__file__), "..", "figures")
+os.makedirs(FIG_DIR, exist_ok=True)
 
 # Create a simple track figure
 ann_track2 = AnnotationTrack(ann_data, name="Export Demo")
@@ -110,6 +109,11 @@ axes = plot_tracks([GenomeAxisTrack(), ann_track2], region=region,
 png_path = os.path.join(FIG_DIR, "genome_tracks_save_figure.png")
 save_figure(axes, png_path, dpi=150)
 print(f"\nSaved PNG: {png_path}")
+
+# "standard" preserves the exact 12 x 4 inch canvas (1800 x 600 px at 150 DPI).
+standard_path = os.path.join(FIG_DIR, "genome_tracks_save_figure_standard.png")
+save_figure(axes, standard_path, dpi=150, bbox_inches="standard")
+print(f"Saved exact-canvas PNG: {standard_path}")
 
 # save_figure also supports PDF, SVG, EPS
 pdf_path = os.path.join(tempfile.gettempdir(), "track_figure.pdf")
@@ -123,6 +127,23 @@ print(f"Saved SVG: {svg_path}")
 # You can also override the format explicitly
 save_figure(axes, os.path.join(tempfile.gettempdir(), "track_eps"), fmt="eps")
 print("Saved EPS (explicit fmt)")
+
+# Nested Axes returned by a multi-view layout can be passed directly.
+grid_axes = plot_tracks_grid(
+    [
+        [GenomeAxisTrack(), AnnotationTrack(ann_data, name="Sample A")],
+        [GenomeAxisTrack(), AnnotationTrack(ann_data, name="Sample B")],
+    ],
+    regions=[region, region],
+    width="auto",
+    section_titles=["Sample A", "Sample B"],
+    align_tracks=True,
+    share_x=True,
+    style=STYLE,
+)
+grid_path = os.path.join(FIG_DIR, "genome_tracks_save_figure_grid.svg")
+save_figure(grid_axes, grid_path)
+print(f"Saved nested-grid SVG: {grid_path}")
 
 plt.close("all")
 print("\nAll save_figure examples complete.")

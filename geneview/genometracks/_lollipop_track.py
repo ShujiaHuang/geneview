@@ -413,7 +413,7 @@ class LolliplotTrack(Track):
         # Resolve style-driven visuals (line widths, colours, font sizes).
         # Falls back to the legacy constants when no plotstyle is active, so
         # un-styled output is unchanged.
-        vis = resolve_style_visuals(getattr(self, "_gv_style", None))
+        vis = resolve_style_visuals(self._active_style())
         self._vis = vis
 
         # Fix the x-range up front so geometry-dependent helpers (node
@@ -1063,7 +1063,7 @@ def lolliplot(
     title: Optional[str] = None,
     show_title: bool = False,
     legend: Optional[Dict] = None,
-    style: Optional[str] = None,
+    style: Optional[Union[str, "PlotStyle"]] = None,
     ax=None,
     **kwargs,
 ):
@@ -1093,10 +1093,10 @@ def lolliplot(
         Whether to show the track title panel.  Default ``False``.
     legend : dict, optional
         Legend specification passed to :class:`LolliplotTrack`.
-    style : str, optional
-        Name of a registered plot style (e.g. ``"nature"``, ``"science"``,
-        ``"cell"``).  Routes node borders, stems, connector/guide lines and
-        axis rules through the journal style.
+    style : str or PlotStyle, optional
+        Registered style name or PlotStyle instance.  Routes node borders,
+        stems, connector/guide lines and axis rules through the journal style
+        for this call only.
     ax : matplotlib Axes, optional
         Draw into this axes instead of creating a new figure.
     **kwargs
@@ -1110,13 +1110,8 @@ def lolliplot(
         snp_data, features=features, type=type, legend=legend, **kwargs,
     )
 
-    # Resolve the requested style so standalone rendering can route its
-    # visuals through the journal style too.
-    resolved_style = None
-    if style is not None:
-        from ..plotstyle import get_style as _get_style
-        resolved_style = _get_style(style)
-        track._gv_style = resolved_style
+    from ..plotstyle import resolve_style as _resolve_style
+    resolved_style = _resolve_style(style) if style is not None else None
 
     # Draw into an existing axes (fully standalone)
     if ax is not None:
@@ -1130,8 +1125,13 @@ def lolliplot(
                 max(0, region.start - int(span * 0.02)),
                 region.end + int(span * 0.02),
             )
-        ax.set_xlim(region.start, region.end)
-        track.draw(ax, region)
+
+        from ..plotstyle import use_style as _use_style
+        from ._track_plot import _temporary_track_state
+        with _use_style(resolved_style), _temporary_track_state([track]):
+            ax.set_xlim(region.start, region.end)
+            track.draw(ax, region)
+
         return ax
 
     # Use plot_tracks for a polished layout
@@ -1153,6 +1153,6 @@ def lolliplot(
         figsize=figsize or (12, track._figure_height_inches()),
         title=title,
         show_title=show_title,
-        style=style,
+        style=resolved_style,
     )
     return axes[0] if isinstance(axes, list) else axes

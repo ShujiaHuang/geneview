@@ -96,7 +96,10 @@ class SequenceTrack(Track):
         dp = {"fontsize": 8}
         if display_params:
             dp.update(display_params)
-        super().__init__(name=name, height=height, display_params=dp, **kwargs)
+        super().__init__(
+            name=name, height=height, display_params=dp,
+            _explicit_display_params=display_params, **kwargs,
+        )
 
         self._sequence = sequence
         self._fasta_path = fasta_path
@@ -201,12 +204,10 @@ class SequenceTrack(Track):
 
         if span <= self.min_width and not self.noLetters:
             for start, end, seq in segments:
-                self._draw_letters(
-                    ax, seq, GenomicInterval(region.chrom, start, end))
+                self._draw_letters(ax, seq, GenomicInterval(region.chrom, start, end))
         elif span <= self.min_width * 10:
             for start, end, seq in segments:
-                self._draw_boxes(
-                    ax, seq, GenomicInterval(region.chrom, start, end))
+                self._draw_boxes(ax, seq, GenomicInterval(region.chrom, start, end))
         else:
             self._draw_line(ax, "".join(seq for _, _, seq in segments), region)
 

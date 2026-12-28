@@ -124,8 +124,10 @@ class IdeogramTrack(Track):
         if display_params:
             dp.update(display_params)
 
-        super().__init__(name=name or "Ideogram", height=height, display_params=dp,
-                         **kwargs)
+        super().__init__(
+            name=name or "Ideogram", height=height, display_params=dp,
+            _explicit_display_params=display_params, **kwargs,
+        )
 
         # Auto-load from geneview-data when bands is not provided
         if bands is None:

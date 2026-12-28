@@ -17,6 +17,7 @@ from geneview.genometracks import (
     AnnotationTrack,
     plot_tracks,
 )
+from geneview.plotstyle import PlotStyle, get_active_style, use_style
 
 
 # ---------------------------------------------------------------------------
@@ -1016,3 +1017,71 @@ class TestCaterpillarLabelPlacement:
         LolliplotTrack(df, features=_make_feature_data()).draw(ax, _make_region())
         vas = [t.get_va() for t in ax.texts if t.get_text().startswith("rs")]
         assert vas and all(v == "bottom" for v in vas)
+
+
+class TestMutationStyleIsolation:
+
+    @pytest.mark.parametrize("plot_kind", ["lolliplot", "dandelion"])
+    def test_standalone_style_object_and_global_state_restored(self, plot_kind):
+        custom = PlotStyle(name="mutation_object_test", tracks_linewidth=2.75)
+        plot_func = lolliplot if plot_kind == "lolliplot" else dandelion_plot
+        active_before = get_active_style()
+        rc_before = matplotlib.rcParams.copy()
+        fig, ax = plt.subplots()
+        result = plot_func(
+            _make_snp_data(), features=_make_feature_data(),
+            ax=ax, style=custom,
+        )
+        assert result is ax
+        assert any(
+            np.isclose(line.get_linewidth(), 2.75) for line in ax.lines
+        )
+        assert get_active_style() is active_before
+        assert matplotlib.rcParams["axes.titlesize"] == rc_before["axes.titlesize"]
+        plt.close("all")
+
+    @pytest.mark.parametrize("track_class", [LolliplotTrack, DandelionTrack])
+    def test_direct_draw_uses_scoped_active_style(self, track_class):
+        custom = PlotStyle(name="mutation_scoped_test", tracks_linewidth=2.5)
+        track = track_class(_make_snp_data(), features=_make_feature_data())
+        fig, ax = plt.subplots()
+        with use_style(custom):
+            track.draw(ax, _make_region())
+        assert track._vis["stem_lw"] == 2.5
+        plt.close("all")
+
+    def test_legacy_per_track_style_remains_compatible(self):
+        custom = PlotStyle(name="mutation_legacy_test", tracks_linewidth=3.0)
+        track = LolliplotTrack(_make_snp_data(), features=_make_feature_data())
+        track._gv_style = custom
+        fig, ax = plt.subplots()
+        with use_style("nature"):
+            track.draw(ax, _make_region())
+        assert track._vis["stem_lw"] == 3.0
+        plt.close("all")
+
+    @pytest.mark.parametrize("track_class", [LolliplotTrack, DandelionTrack])
+    def test_plot_tracks_restores_mutation_visual_state(self, track_class):
+        track = track_class(_make_snp_data(), features=_make_feature_data())
+        old_vis = {"stem_lw": 99}
+        track._vis = old_vis
+        plot_tracks([track], region=_make_region(), style="nature")
+        assert track._vis is old_vis
+        assert not hasattr(track, "_gv_style")
+        plt.close("all")
+
+    def test_standalone_exception_restores_style_context(self, monkeypatch):
+        custom = PlotStyle(name="mutation_exception_test")
+        active_before = get_active_style()
+        rc_before = matplotlib.rcParams.copy()
+
+        def fail_draw(self, ax, region):
+            raise RuntimeError("mutation draw failed")
+
+        monkeypatch.setattr(LolliplotTrack, "draw", fail_draw)
+        fig, ax = plt.subplots()
+        with pytest.raises(RuntimeError, match="mutation draw failed"):
+            lolliplot(_make_snp_data(), ax=ax, style=custom)
+        assert get_active_style() is active_before
+        assert matplotlib.rcParams["axes.titlesize"] == rc_before["axes.titlesize"]
+        plt.close("all")

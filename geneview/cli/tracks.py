@@ -48,7 +48,20 @@ import sys
 import re
 import argparse
 
-from .utils import add_common_figure_args, add_style_arg, save_figure, resolve_output_path
+from .utils import add_common_figure_args, add_style_arg, resolve_output_path
+
+
+class _OrderedTrackInput(argparse.Action):
+    """Append one input and record its position across repeatable flags."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        items = list(getattr(namespace, self.dest, None) or [])
+        items.append(values)
+        setattr(namespace, self.dest, items)
+
+        order = list(getattr(namespace, "track_input_order", None) or [])
+        order.append((self.dest, len(items) - 1))
+        setattr(namespace, "track_input_order", order)
 
 
 def register(subparsers):
@@ -93,16 +106,16 @@ def register(subparsers):
     # --- Track inputs (repeatable, order-preserving) ---
     p.add_argument(
         "-a", "--annotation",
-        action="append", default=[], dest="annotations", metavar="FILE",
+        action=_OrderedTrackInput, default=[], dest="annotations", metavar="FILE",
         help="BED file for AnnotationTrack. Can be specified multiple times. "
              "Tracks are stacked in the order flags are given.")
     p.add_argument(
         "-g", "--gene-region",
-        action="append", default=[], dest="gene_regions", metavar="FILE",
+        action=_OrderedTrackInput, default=[], dest="gene_regions", metavar="FILE",
         help="GFF/GTF file for GeneRegionTrack. Can be specified multiple times.")
     p.add_argument(
         "-d", "--data",
-        action="append", default=[], dest="data_files", metavar="FILE",
+        action=_OrderedTrackInput, default=[], dest="data_files", metavar="FILE",
         help="bedGraph or BigWig file for DataTrack. Can be specified multiple times.")
     p.add_argument(
         "--highlight",
@@ -155,7 +168,7 @@ def register(subparsers):
     # --- BAM/CRAM alignment tracks ---
     p.add_argument(
         "-b", "--bam",
-        action="append", default=[], dest="bam_files", metavar="FILE",
+        action=_OrderedTrackInput, default=[], dest="bam_files", metavar="FILE",
         help="BAM or CRAM file for AlignmentsTrack. Can be specified multiple times.")
     p.add_argument(
         "--aln-type",
@@ -191,7 +204,7 @@ def register(subparsers):
     # --- BAM coverage track ---
     p.add_argument(
         "--bam-coverage",
-        action="append", default=[], dest="bam_coverage_files", metavar="FILE",
+        action=_OrderedTrackInput, default=[], dest="bam_coverage_files", metavar="FILE",
         help="BAM or CRAM file for BAMCoverageTrack (standalone coverage line/fill). "
              "Can be specified multiple times.")
     p.add_argument(
@@ -211,7 +224,7 @@ def register(subparsers):
     # --- VCF variant track ---
     p.add_argument(
         "--vcf",
-        action="append", default=[], dest="vcf_files", metavar="FILE",
+        action=_OrderedTrackInput, default=[], dest="vcf_files", metavar="FILE",
         help="VCF or BCF file (indexed) for VCFTrack. Can be specified multiple times.")
     p.add_argument(
         "--vcf-color-by",
@@ -236,7 +249,35 @@ def register(subparsers):
     # --- Common figure arguments ---
     add_common_figure_args(p)
 
-    p.set_defaults(func=run)
+    # These options are thin aliases for plot_tracks(); library defaults remain
+    # authoritative, in particular renderer-measured automatic dimensions.
+    p.add_argument("--title", default=None, help="Main figure title.")
+    p.add_argument(
+        "--reverse-strand", action="store_true", default=False,
+        help="Reverse the genomic x-axis so 3' is on the left.")
+    p.add_argument(
+        "--cex", type=float, default=None,
+        help="Global font expansion factor for track text.")
+    p.add_argument(
+        "--width", default=None, metavar="VALUE",
+        help="Exact figure width or 'auto'. Uses --units (default: in).")
+    p.add_argument(
+        "--height", default=None, metavar="VALUE",
+        help="Exact figure height or 'auto'. Uses --units (default: in).")
+    p.add_argument(
+        "--max-width", default="style", metavar="VALUE",
+        help="Automatic-width cap: a number, 'style', or 'none'. "
+             "Explicit widths are never clipped. (default: style)")
+    p.add_argument(
+        "--max-height", default=None, metavar="VALUE",
+        help="Automatic-height cap: a number or 'none'. (default: none)")
+    p.add_argument(
+        "--units", type=str.lower, default="in",
+        choices=["in", "inch", "inches", "mm", "cm"],
+        help="Units for independent dimensions and caps. --figsize stays in "
+             "inches. (default: in)")
+
+    p.set_defaults(func=run, track_input_order=None)
 
 
 def _parse_region(region_str):
@@ -292,6 +333,35 @@ def _parse_region(region_str):
     return chrom, start, end
 
 
+def _size_value(value, name, allow_auto=False, allow_style=False, allow_none=False):
+    """Convert CLI dimension strings without duplicating library validation."""
+    if value is None:
+        return None
+    
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if allow_auto and normalized == "auto":
+            return "auto"
+        if allow_style and normalized == "style":
+            return "style"
+        if allow_none and normalized in ("none", "null"):
+            return None
+        value = normalized
+        
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        choices = ["a number"]
+        if allow_auto:
+            choices.append("'auto'")
+        if allow_style:
+            choices.append("'style'")
+        if allow_none:
+            choices.append("'none'")
+            
+        raise ValueError(f"--{name.replace('_', '-')} must be {', '.join(choices)}.")
+
+
 def run(args):
     """Execute the ``tracks`` subcommand.
 
@@ -306,7 +376,7 @@ def run(args):
         IdeogramTrack, AnnotationTrack, GeneRegionTrack,
         DataTrack, HighlightTrack,
         AlignmentsTrack, BAMCoverageTrack, VCFTrack,
-        SequenceTrack,
+        SequenceTrack, save_figure, use_style,
         read_bed, read_auto, read_fasta, read_2bit,
         is_paired_end,
     )
@@ -339,8 +409,17 @@ def run(args):
         except Exception as e:
             sys.stderr.write(f"[WARNING] Could not load highlight file: {e}\n")
 
-    # Collect all data/annotation tracks to apply highlights
+    # Collect all data/annotation tracks to apply highlights. Inputs are first
+    # constructed by kind, then assembled in their original cross-flag order.
     data_tracks = []
+    tracks_by_kind = {
+        "annotations": [],
+        "gene_regions": [],
+        "data_files": [],
+        "bam_coverage_files": [],
+        "vcf_files": [],
+        "bam_files": [],
+    }
 
     # Add annotation tracks
     for bed_file in args.annotations:
@@ -351,68 +430,53 @@ def run(args):
                 shape=args.annotation_shape,
                 name=args.annotation_name,
             )
-            tracks.append(track)
+            tracks_by_kind["annotations"].append(track)
             data_tracks.append(track)
+            
         except Exception as e:
-            raise RuntimeError(
-                "Could not load annotation file '%s': %s" % (bed_file, e)
-            )
+            raise RuntimeError(f"Could not load annotation file '{bed_file}': {e}")
 
     # Add gene region tracks
     for gff_file in args.gene_regions:
         try:
             data = read_auto(gff_file)
-            track = GeneRegionTrack(
-                data,
-                collapse_transcripts=args.collapse_transcripts,
-                name=args.gene_region_name,
-            )
-            tracks.append(track)
+            track = GeneRegionTrack(data, collapse_transcripts=args.collapse_transcripts,
+                                    name=args.gene_region_name)
+            tracks_by_kind["gene_regions"].append(track)
             data_tracks.append(track)
         except Exception as e:
-            raise RuntimeError(
-                "Could not load gene region file '%s': %s" % (gff_file, e)
-            )
+            raise RuntimeError(f"Could not load gene region file '{gff_file}': {e}")
 
     # Add data tracks
     for data_file in args.data_files:
         try:
             data = read_auto(data_file)
-            track = DataTrack(
-                data,
-                type=args.data_type,
-                col=args.data_color,
-                name=args.data_name,
-            )
-            tracks.append(track)
+            track = DataTrack(data,
+                              type=args.data_type,
+                              col=args.data_color,
+                              name=args.data_name)
+            tracks_by_kind["data_files"].append(track)
             data_tracks.append(track)
         except Exception as e:
-            raise RuntimeError(
-                "Could not load data file '%s': %s" % (data_file, e)
-            )
+            raise RuntimeError(f"Could not load data file '{data_file}': {e}")
 
     # --- BAM coverage tracks ---
     for cov_file in args.bam_coverage_files:
         try:
             cov_name = args.coverage_name or os.path.basename(cov_file).split(".")[0]
-            cov_track = BAMCoverageTrack(
-                filepath=cov_file,
-                reference=args.reference,
-                type=args.coverage_type,
-                col=args.coverage_color,
-                name=cov_name + " Coverage",
-            )
-            tracks.append(cov_track)
+            cov_track = BAMCoverageTrack(filepath=cov_file,
+                                         reference=args.reference,
+                                         type=args.coverage_type,
+                                         col=args.coverage_color,
+                                         name=cov_name + " Coverage")
+            tracks_by_kind["bam_coverage_files"].append(cov_track)
         except Exception as e:
-            raise RuntimeError(
-                "Could not load BAM coverage file '%s': %s" % (cov_file, e)
-            )
+            raise RuntimeError(f"Could not load BAM coverage file '{cov_file}': {e}")
 
     # --- VCF variant tracks ---
     for vcf_file in args.vcf_files:
         try:
             vcf_name = args.vcf_name or os.path.basename(vcf_file).split(".")[0]
-
             # Build color function
             if args.vcf_color_by == "quality":
                 def _vcf_color_by_qual(variant):
@@ -424,20 +488,16 @@ def run(args):
                     elif qual >= 20:
                         return "#FFC107"
                     return "#C62828"
+                
                 color_fn = _vcf_color_by_qual
             else:
                 color_fn = None  # Use default alt-allele coloring
 
-            vcf_track = VCFTrack(
-                filepath=vcf_file,
-                color_fn=color_fn,
-                name=vcf_name,
-            )
-            tracks.append(vcf_track)
+            vcf_track = VCFTrack(filepath=vcf_file, color_fn=color_fn, name=vcf_name)
+            tracks_by_kind["vcf_files"].append(vcf_track)
+            
         except Exception as e:
-            raise RuntimeError(
-                "Could not load VCF file '%s': %s" % (vcf_file, e)
-            )
+            raise RuntimeError(f"Could not load VCF file '{vcf_file}': {e}")
 
     # --- BAM/CRAM alignment tracks ---
     for bam_file in args.bam_files:
@@ -449,8 +509,10 @@ def run(args):
             color_by_strand = False
             if args.aln_color == "strand":
                 color_by_strand = True
+                
             elif args.aln_color == "gray":
                 color_fn = lambda read: "lightgray"
+            
             elif args.aln_color is not None:
                 _c = args.aln_color
                 color_fn = lambda read, c=_c: c
@@ -463,22 +525,36 @@ def run(args):
                 except Exception:
                     pass
 
-            aln_track = AlignmentsTrack(
-                filepath=bam_file,
-                is_paired=is_paired,
-                type=args.aln_type,
-                reference=args.reference,
-                show_mismatches=args.reference is not None,
-                min_indel_size=args.min_indel_size,
-                color_fn=color_fn,
-                color_by_strand=color_by_strand,
-                name=aln_name,
-            )
-            tracks.append(aln_track)
+            aln_track = AlignmentsTrack(filepath=bam_file,
+                                        is_paired=is_paired,
+                                        type=args.aln_type,
+                                        reference=args.reference,
+                                        show_mismatches=args.reference is not None,
+                                        min_indel_size=args.min_indel_size,
+                                        color_fn=color_fn,
+                                        color_by_strand=color_by_strand,
+                                        name=aln_name)     
+            tracks_by_kind["bam_files"].append(aln_track)
+            
         except Exception as e:
-            raise RuntimeError(
-                "Could not load BAM file '%s': %s" % (bam_file, e)
-            )
+            raise RuntimeError(f"Could not load BAM file '{bam_file}': {e}")
+
+    input_order = getattr(args, "track_input_order", None)
+    if input_order is None:
+        # Compatibility for programmatic run(Namespace) callers created before
+        # ordered parsing was introduced.
+        input_order = [(dest, index) for dest, kind_tracks in tracks_by_kind.items()
+                       for index in range(len(kind_tracks))]
+        
+    highlightable = {id(track) for track in data_tracks}
+    ordered_data_tracks = []
+    for dest, index in input_order:
+        track = tracks_by_kind[dest][index]
+        tracks.append(track)
+        if id(track) in highlightable:
+            ordered_data_tracks.append(track)
+            
+    data_tracks = ordered_data_tracks
 
     # --- Sequence track ---
     if args.sequence:
@@ -489,6 +565,7 @@ def run(args):
                 seq_data = read_2bit(seq_path, region)
             else:
                 seq_data = read_fasta(seq_path, region)
+                
             seq_track = SequenceTrack(sequence=seq_data, name="Sequence")
             tracks.append(seq_track)
         except Exception as e:
@@ -496,38 +573,53 @@ def run(args):
 
     # Wrap tracks with HighlightTrack if highlights are provided
     if hl_regions is not None and data_tracks:
-        ht = HighlightTrack(
-            track_list=data_tracks,
-            regions=hl_regions,
-            fill=args.highlight_fill,
-            alpha=args.highlight_alpha,
-        )
+        ht = HighlightTrack(track_list=data_tracks,
+                            regions=hl_regions,
+                            fill=args.highlight_fill,
+                            alpha=args.highlight_alpha)
         # Replace the data_tracks in the track list with the HighlightTrack wrapper
         for dt in data_tracks:
             if dt in tracks:
                 tracks.remove(dt)
+                
         tracks.append(ht)
 
     # --- Check that we have at least one track ---
     if not tracks:
-        raise RuntimeError(
-            "No tracks to plot. Use --ideogram, -a, -g, -d, -b, --bam-coverage, "
-            "--vcf, or --sequence to add tracks."
-        )
+        raise RuntimeError("No tracks to plot. Use --ideogram, -a, -g, -d, -b, --bam-coverage, "
+                           "--vcf, or --sequence to add tracks.")
 
     # --- Create figure and plot ---
-    figsize = args.figsize if args.figsize else (14, max(3, len(tracks) * 1.5))
+    plot_kwargs = {
+        "region": region,
+        "style": args.style,
+        "title": getattr(args, "title", None),
+        "reverse_strand": getattr(args, "reverse_strand", False),
+        "cex": getattr(args, "cex", None),
+        "width": _size_value(getattr(args, "width", None), "width", allow_auto=True),
+        "height": _size_value(getattr(args, "height", None), "height", allow_auto=True),
+        "max_width": _size_value(getattr(args, "max_width", "style"), "max_width", allow_style=True, allow_none=True),
+        "max_height": _size_value(getattr(args, "max_height", None), "max_height", allow_none=True),
+        "units": getattr(args, "units", "in")
+    }
+    
+    if args.figsize is not None:
+        plot_kwargs["figsize"] = args.figsize
 
     try:
-        axes = plot_tracks(tracks, region=region, figsize=figsize, style=args.style)
+        axes = plot_tracks(tracks, **plot_kwargs)
     except Exception as e:
         sys.stderr.write(f"[ERROR] Failed to plot tracks: {e}\n")
         return 1
 
-    # --- Save output ---
+    # --- Save output through the same owning-Figure export path as the API ---
     output_path = resolve_output_path(args, "genome_tracks.png")
-    fig = plt.gcf()
-    save_figure(fig, output_path, dpi=args.dpi)
-    plt.close(fig)
+    fig = axes[0].figure
+    try:
+        with use_style(args.style):
+            output_path = save_figure(axes, output_path, dpi=args.dpi, facecolor=args.facecolor)
+        sys.stderr.write(f"[INFO] Figure saved to {output_path}\n")
+    finally:
+        plt.close(fig)
 
     return 0

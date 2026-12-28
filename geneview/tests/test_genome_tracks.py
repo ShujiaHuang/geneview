@@ -1794,6 +1794,9 @@ class TestPlotTracksNewParams:
         })
         dt = DataTrack(data, type="line")
         region = GenomicInterval("chr7", 1000, 2050)
+        original_params = dt.display_params()
         axes = plot_tracks([dt], region=region, ylim=(-5, 5), figsize=(8, 3))
-        assert dt._ylim == (-5, 5)
+        assert axes[0].get_ylim() == (-5, 5)
+        assert dt._ylim is None
+        assert dt.display_params() == original_params
         plt.close("all")
