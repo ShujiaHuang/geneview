@@ -184,9 +184,17 @@ def qqplot(data, other=None, logp=True, ax=None, marker="o", color=None, alpha=0
         raise ValueError(msg)
 
     if xlabel is None:
-        xlabel = r"$Expected(-log_{10}{(P)})$" if other is None else r"$-log_{10}{(Value)} of 2nd Sample$"
+        if other is None:
+            xlabel = r"$Expected(-log_{10}{(P)})$" if logp else r"$Expected(P)$"
+        else:
+            xlabel = (r"$-log_{10}{(Value)} of 2nd Sample$" if logp
+                      else r"$Value of 2nd Sample$")
     if ylabel is None:
-        ylabel = r"$Observed(-log_{10}{(P)})$" if other is None else r"(-log_{10}{(Value)}) of 1st Sample$"
+        if other is None:
+            ylabel = r"$Observed(-log_{10}{(P)})$" if logp else r"$Observed(P)$"
+        else:
+            ylabel = (r"(-log_{10}{(Value)}) of 1st Sample$" if logp
+                      else r"$Value of 1st Sample$")
 
     data = np.array(data, dtype=float)
 
@@ -195,8 +203,11 @@ def qqplot(data, other=None, logp=True, ax=None, marker="o", color=None, alpha=0
     e = ppoints(len(data)) if other is None else sorted(other)
 
     if logp:
-        o = -np.log10(sorted(data))
-        e = -np.log10(e)
+        # Clamp underflowed p=0 values to the smallest positive float so the
+        # strongest observations remain finite and visible.
+        tiny = np.finfo(float).tiny
+        o = -np.log10(np.maximum(sorted(data), tiny))
+        e = -np.log10(np.maximum(e, tiny))
     else:
         o = np.array(sorted(data))
         e = np.array(e)
@@ -205,14 +216,24 @@ def qqplot(data, other=None, logp=True, ax=None, marker="o", color=None, alpha=0
         kwargs["marker"] = marker
     ax = _do_plot(e, o, ax=ax, color=color, ablinecolor=ablinecolor, alpha=alpha, **kwargs)
 
-    expected_median = chi2.ppf(0.5, 1)  # This value is equal to 0.4549364
-    lambda_value = round(np.median(norm.ppf(1-data/2) ** 2) / expected_median, 3)
-    if title:
-        title += r"$(\lambda = %s)$" % lambda_value
-    else:
-        title = r"$\lambda = %s$" % lambda_value
+    # Genomic inflation lambda is defined for p-values against the uniform
+    # null, not for arbitrary two-sample Q-Q data (which may contain values
+    # outside [0, 1] and would otherwise produce a NaN/inf title).
+    is_pvalue_data = (other is None and np.isfinite(data).all()
+                      and np.all((data >= 0) & (data <= 1)))
+    if is_pvalue_data:
+        expected_median = chi2.ppf(0.5, 1)  # equal to 0.4549364
+        lambda_data = np.maximum(data, np.finfo(float).tiny)
+        # chi2.isf is algebraically identical to norm.ppf(1-p/2)**2 but
+        # remains finite for the tiny values used to represent underflowed p=0.
+        lambda_value = round(
+            np.median(chi2.isf(lambda_data, 1)) / expected_median, 3)
+        if title:
+            title += r"$(\lambda = %s)$" % lambda_value
+        else:
+            title = r"$\lambda = %s$" % lambda_value
 
-    ax.set_title(title)
+    ax.set_title(title or "")
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
 
@@ -364,7 +385,9 @@ def _do_plot(x, y, ax=None, color=None, ablinecolor="r", alpha=0.8, **kwargs):
 
     # x is for expected; y is for observed value
     ax.scatter(x, y, c=color, alpha=alpha, edgecolors='none', **kwargs)
-    ax.set_xlim(xmin=x.min(), xmax=1.05 * x.max())
+    # The margin must move away from the data for both positive and negative
+    # maxima; multiplying a negative maximum by 1.05 would clip the last point.
+    ax.set_xlim(xmin=x.min(), xmax=x.max() + 0.05 * abs(x.max()))
     ax.set_ylim(ymin=y.min())
 
     if ablinecolor:

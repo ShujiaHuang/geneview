@@ -96,7 +96,7 @@ class TestFigureSize:
         tracks = _make_tracks(sample_data, sample_annotations)
         axes = plot_tracks(tracks, region=region, style=None)
         fig = plt.gcf()
-        assert fig.get_size_inches()[0] == pytest.approx(12.0, abs=0.5)
+        assert fig.get_size_inches()[0] == 12.0
         plt.close("all")
 
     def test_nature_width(self, sample_data, sample_annotations, region):
@@ -104,9 +104,7 @@ class TestFigureSize:
         axes = plot_tracks(tracks, region=region, style="nature")
         fig = plt.gcf()
         style = get_style("nature")
-        assert fig.get_size_inches()[0] == pytest.approx(
-            style.tracks_figsize_width, abs=0.5
-        )
+        assert fig.get_size_inches()[0] == style.tracks_figsize_width
         plt.close("all")
 
     def test_science_width(self, sample_data, sample_annotations, region):
@@ -114,9 +112,7 @@ class TestFigureSize:
         axes = plot_tracks(tracks, region=region, style="science")
         fig = plt.gcf()
         style = get_style("science")
-        assert fig.get_size_inches()[0] == pytest.approx(
-            style.tracks_figsize_width, abs=0.5
-        )
+        assert fig.get_size_inches()[0] == style.tracks_figsize_width
         plt.close("all")
 
     def test_cell_width(self, sample_data, sample_annotations, region):
@@ -124,17 +120,15 @@ class TestFigureSize:
         axes = plot_tracks(tracks, region=region, style="cell")
         fig = plt.gcf()
         style = get_style("cell")
-        assert fig.get_size_inches()[0] == pytest.approx(
-            style.tracks_figsize_width, abs=0.5
-        )
+        assert fig.get_size_inches()[0] == style.tracks_figsize_width
         plt.close("all")
 
     def test_explicit_figsize_overrides_style(self, sample_data, sample_annotations, region):
         tracks = _make_tracks(sample_data, sample_annotations)
         axes = plot_tracks(tracks, region=region, style="nature", figsize=(10, 5))
         fig = plt.gcf()
-        assert fig.get_size_inches()[0] == pytest.approx(10.0, abs=0.1)
-        assert fig.get_size_inches()[1] == pytest.approx(5.0, abs=0.1)
+        assert fig.get_size_inches()[0] == 10.0
+        assert fig.get_size_inches()[1] == 5.0
         plt.close("all")
 
 

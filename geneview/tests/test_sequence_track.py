@@ -56,6 +56,35 @@ class TestSequenceTrackDraw:
         region = GenomicInterval("chr1", 0, len(seq))
         track.draw(ax, region)
         assert ax.get_xlim() == (0, len(seq))
+        assert [t.get_text() for t in ax.texts] == list(seq)
+        plt.close(fig)
+
+    def test_dataframe_subregion_uses_true_coordinates(self):
+        import pandas as pd
+        data = pd.DataFrame({
+            "chrom": ["chr1"], "start": [100], "end": [104],
+            "seq": ["ACGT"],
+        })
+        track = SequenceTrack(sequence=data)
+        fig, ax = plt.subplots()
+        track.draw(ax, GenomicInterval("chr1", 101, 103))
+        assert [(t.get_text(), t.get_position()) for t in ax.texts] == [
+            ("C", (101.5, 0.5)), ("G", (102.5, 0.5)),
+        ]
+        plt.close(fig)
+
+    def test_dataframe_segments_keep_genomic_gaps(self):
+        import pandas as pd
+        data = pd.DataFrame({
+            "chrom": ["chr1", "chr1"], "start": [100, 104],
+            "end": [102, 106], "seq": ["AC", "GT"],
+        })
+        track = SequenceTrack(sequence=data)
+        fig, ax = plt.subplots()
+        track.draw(ax, GenomicInterval("chr1", 99, 107))
+        assert [(t.get_text(), t.get_position()[0]) for t in ax.texts] == [
+            ("A", 100.5), ("C", 101.5), ("G", 104.5), ("T", 105.5),
+        ]
         plt.close(fig)
 
     def test_draw_boxes_medium_window(self):
@@ -66,6 +95,7 @@ class TestSequenceTrackDraw:
         region = GenomicInterval("chr1", 0, len(seq))
         track.draw(ax, region)
         assert ax.get_xlim() == (0, len(seq))
+        assert len(ax.patches) == len(seq)
         plt.close(fig)
 
     def test_draw_line_large_window(self):
@@ -76,6 +106,7 @@ class TestSequenceTrackDraw:
         region = GenomicInterval("chr1", 0, len(seq))
         track.draw(ax, region)
         assert ax.get_xlim() == (0, len(seq))
+        assert len(ax.lines) == 1
         plt.close(fig)
 
     def test_draw_noLetters(self):
@@ -85,6 +116,8 @@ class TestSequenceTrackDraw:
         fig, ax = plt.subplots()
         region = GenomicInterval("chr1", 0, len(seq))
         track.draw(ax, region)
+        assert len(ax.patches) == len(seq)
+        assert not ax.texts
         plt.close(fig)
 
 
@@ -96,6 +129,7 @@ class TestSequenceTrackComplement:
         fig, ax = plt.subplots()
         region = GenomicInterval("chr1", 0, 4)
         track.draw(ax, region)
+        assert [t.get_text() for t in ax.texts] == ["T", "T", "T", "T"]
         plt.close(fig)
 
 

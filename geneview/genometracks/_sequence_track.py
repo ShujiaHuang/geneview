@@ -116,8 +116,9 @@ class SequenceTrack(Track):
     # Sequence loading
     # ------------------------------------------------------------------
 
-    def _load_sequence(self, region: GenomicInterval) -> str:
-        """Load the sequence for the given region."""
+    def _load_sequence_segments(self, region: GenomicInterval):
+        """Return ``(start, end, sequence)`` segments in genomic coordinates."""
+        segments = []
         if isinstance(self._sequence, str):
             seq = self._sequence
         elif self._fasta_path is not None:
@@ -127,7 +128,7 @@ class SequenceTrack(Track):
             from ._io import read_2bit
             seq = read_2bit(self._twobit_path, region)
         else:
-            # Try DataFrame
+            seq = None
             try:
                 import pandas as pd
                 if isinstance(self._sequence, pd.DataFrame):
@@ -137,20 +138,35 @@ class SequenceTrack(Track):
                         & (df["start"] < region.end)
                         & (df["end"] > region.start)
                     )
-                    sub = df[mask]
-                    if len(sub) > 0:
-                        seq = "".join(sub["seq"].astype(str).tolist())
-                    else:
-                        seq = ""
-                else:
-                    seq = ""
+                    for row in df[mask].sort_values("start").itertuples():
+                        left = max(region.start, int(row.start))
+                        right = min(region.end, int(row.end))
+                        offset = left - int(row.start)
+                        row_seq = str(row.seq)[offset:offset + right - left]
+                        if row_seq:
+                            segments.append((left, right, row_seq))
             except Exception:
-                seq = ""
+                segments = []
 
+        if seq:
+            segments = [(region.start, region.end, seq)]
         if self.complement:
-            seq = _reverse_complement(seq)
+            # Reverse-complement the complete visible sequence, including the
+            # coordinate reflection between separate DataFrame segments.
+            segments = [
+                (region.start + region.end - end,
+                 region.start + region.end - start,
+                 _reverse_complement(segment))
+                for start, end, segment in segments
+            ]
+            segments.sort(key=lambda item: item[0])
 
-        return seq.upper()
+        return [(start, end, segment.upper()) for start, end, segment in segments]
+
+    def _load_sequence(self, region: GenomicInterval) -> str:
+        """Load the visible sequence, preserving its private legacy API."""
+        return "".join(segment for _, _, segment in
+                       self._load_sequence_segments(region))
 
     def get_region(self) -> Optional[GenomicInterval]:
         """Return the track's genomic extent if known."""
@@ -176,19 +192,23 @@ class SequenceTrack(Track):
         ax.set_ylim(0, 1)
         ax.axis("off")
 
-        seq = self._load_sequence(region)
-        if not seq:
+        segments = self._load_sequence_segments(region)
+        if not segments:
             return
 
         span = region.end - region.start
         bp_per_pixel = span / max(1, ax.get_window_extent().width if hasattr(ax, "get_window_extent") else 800)
 
         if span <= self.min_width and not self.noLetters:
-            self._draw_letters(ax, seq, region)
+            for start, end, seq in segments:
+                self._draw_letters(
+                    ax, seq, GenomicInterval(region.chrom, start, end))
         elif span <= self.min_width * 10:
-            self._draw_boxes(ax, seq, region)
+            for start, end, seq in segments:
+                self._draw_boxes(
+                    ax, seq, GenomicInterval(region.chrom, start, end))
         else:
-            self._draw_line(ax, seq, region)
+            self._draw_line(ax, "".join(seq for _, _, seq in segments), region)
 
         # 5'->3' direction arrow
         if self.add53:

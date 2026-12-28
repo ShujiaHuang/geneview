@@ -8,6 +8,7 @@ import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.colors import to_rgba
 
 from geneview.karyotype._karyotype import karyoplot, _chrom_sort_key
 
@@ -141,14 +142,14 @@ class TestKaryoplot:
             {"chrom": "chr1", "start": 0, "end": 100000, "name": "p1", "gie_stain": "unknown_stain"},
         ])
         ax = karyoplot(data=df, color4none="#FF0000")
-        # Should not raise, just use the default color
-        assert ax is not None
+        assert ax.patches[0].get_facecolor() == to_rgba("#FF0000", 0.8)
 
     def test_width_parameter(self):
         """Width should affect the bar height."""
         df = _make_karyotype_data(chroms=["chr1"])
-        ax1 = karyoplot(data=df, width=0.3)
-        ax2 = karyoplot(data=_make_karyotype_data(chroms=["chr1"]), width=0.8)
-        # Both should work without error
-        assert ax1 is not None
-        assert ax2 is not None
+        _, ax1 = plt.subplots()
+        _, ax2 = plt.subplots()
+        karyoplot(data=df, width=0.3, ax=ax1)
+        karyoplot(data=df, width=0.8, ax=ax2)
+        assert ax1.patches[0].get_height() == 0.3
+        assert ax2.patches[0].get_height() == 0.8

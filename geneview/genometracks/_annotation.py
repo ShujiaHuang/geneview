@@ -762,17 +762,17 @@ class DetailsAnnotationTrack(AnnotationTrack):
         """
         # Draw the main annotation track in the upper portion
         sub = self.subset(region)
+        if sub is not None and self.feature_filter is not None:
+            sub = sub[sub.apply(self.feature_filter, axis=1)].reset_index(drop=True)
         if sub is None or len(sub) == 0:
             ax.set_xlim(region.start, region.end)
             ax.set_ylim(0, 1)
             ax.axis("off")
             return
 
-        # Adjust y-axis to make room for details
+        # Delegate to parent draw for features
         ax.set_xlim(region.start, region.end)
         ax.set_ylim(-0.05, 1.05)
-
-        # Delegate to parent draw for features
         super().draw(ax, region)
 
         # Collect features that qualify for detail panels
@@ -796,9 +796,12 @@ class DetailsAnnotationTrack(AnnotationTrack):
         if n_details == 0:
             return
 
+        # Reserve visible space below the feature rows.  Previously the panel
+        # was drawn at y=-0.3 while the axes stopped at -0.05, hiding it.
         detail_y_bottom = -0.3
-        detail_y_top = 0.0
+        detail_y_top = -0.05
         detail_height = (detail_y_top - detail_y_bottom) * self.details_size
+        ax.set_ylim(detail_y_bottom - 0.05, 1.05)
 
         span = region.end - region.start
         detail_width_bp = span / max(n_details, 1) * self.details_ratio
@@ -822,7 +825,7 @@ class DetailsAnnotationTrack(AnnotationTrack):
             rect = mpatches.Rectangle(
                 (detail_start, detail_y_bottom),
                 detail_width_bp,
-                detail_height + abs(detail_y_bottom),
+                detail_y_top - detail_y_bottom,
                 facecolor=self.details_border_fill,
                 edgecolor=self.details_border_col,
                 linewidth=0.5, alpha=0.9, zorder=2,

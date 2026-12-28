@@ -197,7 +197,7 @@ class TestMismatchCounts:
         # A is 80% → above 0.2 threshold
         assert mc.query("A", 5, threshold=0.2) is True
         # C is 20% → at 0.2 threshold (not above), so False
-        assert mc.query("C", 5, threshold=0.21) is False
+        assert mc.query("C", 5, threshold=0.2) is False
 
     def test_query_below_threshold(self):
         mc = MismatchCounts("chr1", 0, 10)
@@ -222,10 +222,9 @@ class TestMismatchCounts:
             mc._add_count(4, "A")
         for _ in range(4):
             mc._add_count(4, "INS")
-        # INS fraction = 4/(8+4*0) ... insertions use total column sum
-        # Actually ins / total where total = counts column sum
-        # The insertion fraction is ins / total
-        assert isinstance(mc.query("INS", 4, threshold=0.2), bool)
+        # INS fraction = 4 / 8 = 0.5; the boundary itself is not sufficient.
+        assert mc.query("INS", 4, threshold=0.2) is True
+        assert mc.query("INS", 4, threshold=0.5) is False
 
     def test_query_out_of_region(self):
         mc = MismatchCounts("chr1", 100, 200)
@@ -533,6 +532,21 @@ class TestGroupedAlignmentsTrack:
         fig, ax = plt.subplots(figsize=(10, 4))
         region = GenomicInterval("chr1", 0, 1000)
         track.draw(ax, region)
+        plt.close(fig)
+
+    def test_groups_use_separate_vertical_axes(self, tmp_bam_dir):
+        bam_path = _make_synthetic_bam(
+            tmp_bam_dir, n_reads=20, tag="RG", tag_values=["A", "B"],
+        )
+        track = GroupedAlignmentsTrack(
+            filepath=bam_path, keyfn=get_group_by_tag_fn("RG"))
+        fig, ax = plt.subplots(figsize=(10, 4))
+        track.draw(ax, GenomicInterval("chr1", 0, 1000))
+        assert len(track._sub_tracks) == 2
+        assert len(ax.child_axes) == 2  # one inset per group
+        group_axes = ax.child_axes
+        assert group_axes[0].get_position().y0 > group_axes[1].get_position().y0
+        assert group_axes[0].get_position().height < 0.5
         plt.close(fig)
 
     def test_get_region(self, tmp_bam_dir):

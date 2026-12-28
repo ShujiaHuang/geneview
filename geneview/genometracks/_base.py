@@ -389,10 +389,11 @@ class RangeTrack(Track):
         if self._data is None or len(self._data) == 0:
             return None
         chrom = self._data["chrom"].iloc[0]
+        chrom_data = self._data[self._data["chrom"] == chrom]
         return GenomicInterval(
             chrom=chrom,
-            start=int(self._data["start"].min()),
-            end=int(self._data["end"].max()),
+            start=int(chrom_data["start"].min()),
+            end=int(chrom_data["end"].max()),
         )
 
 

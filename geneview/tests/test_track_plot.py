@@ -101,7 +101,7 @@ class TestPlotTracks:
         region = GenomicInterval("chr7", 2000000, 2200000)
         axes = plot_tracks(track, region=region, figsize=(8, 4))
         fig = plt.gcf()
-        assert abs(fig.get_size_inches()[0] - 8) < 0.1
+        assert fig.get_size_inches()[0] == 8.0
 
     def test_extend_left_right(self):
         """Should extend the plotting region."""
@@ -109,7 +109,7 @@ class TestPlotTracks:
         region = GenomicInterval("chr7", 2000000, 2200000)
         axes = plot_tracks(track, region=region,
                           extend_left=100000, extend_right=100000)
-        # Axes should reflect extended region
+        assert axes[0].get_xlim() == (1900000, 2300000)
 
     def test_plot_into_existing_ax(self):
         """Should plot into a provided axes."""

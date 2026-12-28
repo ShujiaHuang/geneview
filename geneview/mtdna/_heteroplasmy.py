@@ -239,9 +239,11 @@ def heteroplasmy_heatmap(
     ax.set_yticklabels([str(s) for s in sample_order], fontsize=7)
     ax.set_xlabel("Variant site")
     ax.set_ylabel("Sample")
-    ax.invert_yaxis()
     ax.set_xlim(0, len(site_order))
     ax.set_ylim(0, len(sample_order))
+    # Invert last: set_ylim(0, n) afterwards would silently undo the inversion
+    # and display the first sample at the bottom instead of the top.
+    ax.invert_yaxis()
 
     if colorbar:
         cbar = ax.figure.colorbar(mesh, ax=ax, fraction=0.025, pad=0.02)

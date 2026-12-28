@@ -77,12 +77,11 @@ class TestAdmixtureplot:
         assert result_ax is ax
 
     def test_set_xticklabel_top(self):
-        """Should move x-tick labels to top without error."""
+        """Should move x-tick labels to top while keeping tick marks hidden."""
         data, _ = _make_admixture_data()
         ax = admixtureplot(data=data, set_xticklabel_top=True)
-        # Verify the function ran without error and x-axis tick_top was called
-        # After tick_top(), bottom label visibility should be off
-        assert ax is not None
+        assert ax.xaxis.majorTicks[0].label2.get_visible()
+        assert not ax.xaxis.majorTicks[0].label1.get_visible()
 
     def test_palette_string(self):
         """Should accept string palette."""
@@ -144,10 +143,12 @@ class TestDrawAdmixtureplot:
         assert ax is not None
 
     def test_group_order_none(self):
-        """group_order=None should use all keys."""
-        data, _ = _make_admixture_data(n_groups=2)
+        """group_order=None should preserve deterministic dict order."""
+        data, group_names = _make_admixture_data(n_groups=2)
+        original_ids = {name: id(frame) for name, frame in data.items()}
         ax = _draw_admixtureplot(data=data)
-        assert ax is not None
+        assert [t.get_text() for t in ax.get_xticklabels()] == group_names
+        assert {name: id(frame) for name, frame in data.items()} == original_ids
 
     def test_missing_group_raises(self):
         """Should raise KeyError for missing group in group_order."""

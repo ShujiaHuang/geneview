@@ -43,13 +43,18 @@ def _draw_admixtureplot(
     # already exists; when called directly, create the historical default.
     ax = get_or_create_axes(ax, figsize=(14, 2), apply_spines=False,
                             facecolor="w", constrained_layout=True)
+    # Reordered frames are stored back into this mapping below; use a shallow
+    # copy so plotting does not mutate the caller's dictionary.
+    data = dict(data)
     if hierarchical_kws is None:
         hierarchical_kws = {"method": "average", "metric": "euclidean"}
     if "axis" not in hierarchical_kws:
         hierarchical_kws["axis"] = 0  # row axis (by sample) to use to calculate cluster.
 
     if group_order is None:
-        group_order = list(set(data.keys()))
+        # Dict insertion order gives deterministic, user-controlled groups;
+        # set() made the plotted order vary between Python processes.
+        group_order = list(data.keys())
 
     n = 0
     for g in group_order:
@@ -139,7 +144,8 @@ def _load_admixture_from_file(in_admixture_fname, in_sample_info_fname, shuffle_
 
     df = pd.read_table(in_admixture_fname, sep=" ", header=None)
     sample_info = pd.read_table(in_sample_info_fname, header=None, names=["Group"])
-    popset = set(sample_info["Group"])
+    # Preserve first appearance in the sample-info file for stable defaults.
+    popset = list(dict.fromkeys(sample_info["Group"]))
 
     if len(sample_info) != len(df):
         raise ValueError("The size of sample_info(%d) and input admixture result(%d) "

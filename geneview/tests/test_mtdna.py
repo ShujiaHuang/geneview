@@ -317,6 +317,8 @@ class TestPlots:
     def test_heteroplasmy_heatmap(self):
         ax = mtdna.heteroplasmy_heatmap(_synthetic_variants())
         assert ax is not None
+        n_samples = _synthetic_variants()["sample"].nunique()
+        assert ax.get_ylim() == (float(n_samples), 0.0)
         plt.close(ax.figure)
 
     def test_mito_coverage_plot(self):

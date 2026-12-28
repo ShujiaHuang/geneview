@@ -27,6 +27,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and guide section "Gene-Body Readability" in `docs/genome_tracks_guide.md`.
 
 ### Fixed
+- **DataTrack axis scaling and coordinate order:** automatic y-limits now use
+  the visible genomic region after windowing and `transformation`, rather than
+  global raw-value extrema that flattened zoomed-in series or clipped
+  transformed values. Coordinate-connected plots sort unsorted input by
+  `start`; `OverlayTrack` unites sub-track ranges so earlier series are not
+  clipped by the last one drawn.
+- **Annotation details and range extents:** `DetailsAnnotationTrack` detail
+  panels/connectors are inside the y-axis, respect `feature_filter`, and no
+  longer draw oversized backgrounds. `RangeTrack.get_region()` computes the
+  extent only from its selected chromosome instead of mixing all chromosomes.
+- **Grouped BAM/CRAM panels:** `GroupedAlignmentsTrack` renders each read group
+  in its own vertical inset axes; groups no longer overplot one another on a
+  single shared axes.
+- **Manhattan robustness:** zero p-values remain finite instead of raising
+  `Axis limits cannot be NaN or Inf`; a single `sign_line_cols` colour applies
+  to both significance lines instead of being indexed character-by-character.
+  Plotting no longer mutates the input DataFrame or `hline_kws` dictionary.
+- **QQ robustness:** zero p-values remain finite in both observations and the
+  genomic-inflation calculation. Lambda is only shown for p-values against the
+  uniform null, avoiding `lambda = nan` for arbitrary two-sample Q-Q plots.
+  Raw-value plots (`logp=False`) now use raw-value axis labels, and negative
+  two-sample maxima are not clipped by the x-axis margin.
+- **SequenceTrack DataFrame coordinates:** sequence rows are clipped to the
+  visible `[start, end)` interval and drawn at their true genomic positions;
+  disjoint rows retain gaps instead of being concatenated and shifted.
+- **mtDNA heatmap row order:** `heteroplasmy_heatmap` keeps the first sample at
+  the top; a final `set_ylim` call no longer undoes the intended y-axis
+  inversion.
+- **Admixture determinism and isolation:** default population order preserves
+  dict / sample-info appearance order instead of passing through `set`, and
+  clustering no longer replaces DataFrames in the caller's data dictionary.
 - **GeneRegionTrack stepped CDS/UTR polygons:** the in-block transition
   polygons used degenerate (retracing) vertices and filled an asymmetric
   strip misaligned with neighbouring blocks. CDS blocks are now symmetric

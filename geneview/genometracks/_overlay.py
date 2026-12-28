@@ -10,7 +10,8 @@ Ported from Gviz's OverlayTrack-class.R.
 
 from typing import Optional, List, Dict, Any
 
-from ._base import Track, GenomicInterval
+from ._base import NumericTrack, Track, GenomicInterval
+from ._data_track import DataTrack
 
 
 class OverlayTrack(Track):
@@ -84,9 +85,24 @@ class OverlayTrack(Track):
             ax.set_ylim(0, 1)
             return
 
-        # Draw each track on the same axes
+        # Draw each track on the same axes.  Numeric sub-tracks format their
+        # own axes while drawing, so restore a shared value range afterwards;
+        # otherwise the last series silently clips all earlier ones.
+        value_ylims = []
         for track in self.track_list:
             track.draw(ax, region)
+            if not isinstance(track, NumericTrack):
+                continue
+            if getattr(track, "_row_ylim", None) is not None:
+                continue  # heatmap/gradient rows are not numeric value axes
+            if isinstance(track, DataTrack):
+                value_ylims.append(track.get_ylim(region))
+            else:
+                value_ylims.append(track.get_ylim())
+
+        if value_ylims:
+            ax.set_ylim(min(v[0] for v in value_ylims),
+                        max(v[1] for v in value_ylims))
 
     def get_region(self) -> Optional[GenomicInterval]:
         """Return the region from the first contained track that has one."""

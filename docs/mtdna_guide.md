@@ -220,7 +220,8 @@ gv.heteroplasmy_heatmap(
 ```
 
 Missing (uncalled) sample×site cells are drawn in light grey, so absence is
-visually distinct from a VAF of 0.
+visually distinct from a VAF of 0. Samples retain their input order from top
+to bottom; sites are ordered by genomic position.
 
 ### `mito_coverage_plot`
 

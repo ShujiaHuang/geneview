@@ -275,12 +275,16 @@ def _manhattanplot_impl(
     adjust_text_kws=None, **kwargs
 ):
     """Internal implementation of manhattanplot, called within a style context."""
+    # Normalizing chromosome labels must not change the caller's DataFrame.
+    data = data.copy()
     data[[chrom]] = data[[chrom]].astype(str)  # make sure all the chromosome id are character.
 
     if xticklabel_kws is None:
         xticklabel_kws = {}
     if hline_kws is None:
         hline_kws = {}
+    else:
+        hline_kws = dict(hline_kws)
     if text_kws is None:
         text_kws = {}
 
@@ -297,7 +301,11 @@ def _manhattanplot_impl(
 
         color = next(colors)
         for i, (site, p_value) in enumerate(zip(group_data[pos], group_data[pv])):
-            y_value = -np.log10(p_value) if logp else p_value
+            # p=0 occurs in real GWAS output through floating-point underflow.
+            # Keep the point at a large finite height instead of poisoning the
+            # axis limits with infinity.
+            y_value = (-np.log10(max(p_value, np.finfo(float).tiny))
+                       if logp else p_value)
 
             x.append(last_xpos + site)
             y.append(y_value)
@@ -343,7 +351,13 @@ def _manhattanplot_impl(
     if "color" in hline_kws:
         hline_kws.pop("color")
 
-    sign_line_cols = sign_line_cols.split(",") if "," in sign_line_cols else sign_line_cols
+    if isinstance(sign_line_cols, str):
+        sign_line_cols = (sign_line_cols.split(",") if "," in sign_line_cols
+                          else [sign_line_cols, sign_line_cols])
+    else:
+        sign_line_cols = list(sign_line_cols)
+    if len(sign_line_cols) == 1:
+        sign_line_cols = sign_line_cols * 2
     if suggestiveline is not None:
         ax.axhline(y=-np.log10(suggestiveline) if logp else suggestiveline, color=sign_line_cols[0], **hline_kws)
     if genomewideline is not None:

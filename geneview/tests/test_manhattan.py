@@ -151,6 +151,32 @@ class TestManhattanplot:
         hlines = [line for line in ax.get_lines()]
         assert len(hlines) == 0
 
+    def test_single_sign_line_color_is_used_for_both_lines(self):
+        df = _make_gwas_data(n_chroms=1, snps_per_chrom=5)
+        ax = manhattanplot(data=df, sign_line_cols="red")
+        assert [line.get_color() for line in ax.get_lines()] == ["red", "red"]
+
+    def test_zero_pvalue_has_finite_axis_and_point(self):
+        df = pd.DataFrame({
+            "#CHROM": ["1", "1", "2"], "POS": [10, 20, 30],
+            "P": [0.0, 0.5, 1e-8], "ID": ["a", "b", "c"],
+        })
+        ax = manhattanplot(data=df)
+        assert np.isfinite(ax.get_ylim()).all()
+        assert np.isfinite(np.asarray(ax.collections[0].get_offsets())).all()
+
+    def test_input_dataframe_is_not_mutated(self):
+        df = pd.DataFrame({"#CHROM": [1, 1], "POS": [10, 20], "P": [0.5, 0.1]})
+        original = df.copy(deep=True)
+        manhattanplot(data=df)
+        pd.testing.assert_frame_equal(df, original)
+
+    def test_hline_kws_are_not_mutated(self):
+        df = _make_gwas_data(n_chroms=1, snps_per_chrom=5)
+        hline_kws = {"color": "purple", "linestyle": "--"}
+        manhattanplot(data=df, hline_kws=hline_kws)
+        assert hline_kws == {"color": "purple", "linestyle": "--"}
+
     def test_sign_marker_p(self):
         """Should mark significant SNPs with sign_marker_color."""
         df = _make_gwas_data()
@@ -405,14 +431,14 @@ class TestAnnotateLayouts:
         assert len(labels) >= 5
         assert _count_arrows(ax) >= 5
 
-    def test_lane_labels_non_overlapping_in_x(self):
-        """Lane layout should spread labels so they do not stack in x."""
+    def test_lane_labels_do_not_overlap(self):
+        """Lane layout should separate the actual text bounding boxes."""
         df = _make_dense_gwas_data()
         ax = manhattanplot(df, sign_marker_p=1e-8, is_annotate_topsnp=True,
                            annotate_layout="lane", text_kws={"fontsize": 6})
-        xs = sorted(t.get_position()[0] for t in ax.texts if t.get_text())
-        diffs = np.diff(xs)
-        assert np.all(diffs >= 0)  # monotonic, i.e. ordered and separated
+        texts = [t for t in ax.texts if t.get_text()]
+        assert texts
+        assert _total_overlap_area(texts, ax) == pytest.approx(0.0)
 
     def test_invalid_layout_raises(self):
         """An unknown layout name should raise ValueError."""

@@ -219,6 +219,15 @@ class TestRangeTrack:
         assert region.start == 100
         assert region.end == 550
 
+    def test_get_region_ignores_other_chromosomes(self):
+        data = pd.DataFrame({
+            "chrom": ["chr2", "chr1", "chr2"],
+            "start": [500, 0, 100],
+            "end": [600, 50, 200],
+        })
+        region = _ConcreteRangeTrack(data=data).get_region()
+        assert (region.chrom, region.start, region.end) == ("chr2", 100, 600)
+
     def test_column_normalization(self):
         data = pd.DataFrame({
             "Chrom": ["chr1"], "Start": [100], "End": [200]
@@ -478,6 +487,45 @@ class TestDataTrack:
         track = DataTrack(data)
         assert "value" in track.value_columns
 
+    def test_draw_ylim_uses_visible_region(self):
+        data = pd.DataFrame({
+            "chrom": ["chr1"] * 4,
+            "start": [0, 100, 200, 300],
+            "end": [100, 200, 300, 400],
+            "value": [1.0, 2.0, 100.0, 3.0],
+        })
+        track = DataTrack(data, type="line")
+        fig, ax = plt.subplots()
+        track.draw(ax, GenomicInterval("chr1", 0, 200))
+        assert ax.get_ylim() == pytest.approx((0.95, 2.05))
+        plt.close(fig)
+
+    def test_draw_ylim_uses_transformed_values(self):
+        data = pd.DataFrame({
+            "chrom": ["chr1"] * 3,
+            "start": [0, 100, 200],
+            "end": [100, 200, 300],
+            "value": [1.0, 8.0, 64.0],
+        })
+        track = DataTrack(data, type="line", transformation=np.log2)
+        fig, ax = plt.subplots()
+        track.draw(ax, GenomicInterval("chr1", 0, 300))
+        assert ax.get_ylim() == pytest.approx((-0.3, 6.3))
+        plt.close(fig)
+
+    def test_line_sorts_unsorted_coordinates(self):
+        data = pd.DataFrame({
+            "chrom": ["chr1"] * 3,
+            "start": [200, 0, 100],
+            "end": [300, 100, 200],
+            "value": [3.0, 1.0, 2.0],
+        })
+        track = DataTrack(data, type="line")
+        fig, ax = plt.subplots()
+        track.draw(ax, GenomicInterval("chr1", 0, 300))
+        assert list(ax.lines[0].get_xdata()) == [50.0, 150.0, 250.0]
+        plt.close(fig)
+
 
 # =============================================================================
 # HighlightTrack tests
@@ -676,6 +724,21 @@ class TestOverlayTrack:
         dt = DataTrack(_make_data(), name="MyData")
         ot = OverlayTrack(track_list=[dt])
         assert ot.name == "MyData"
+
+    def test_overlay_unites_numeric_y_ranges(self):
+        def data(values):
+            return pd.DataFrame({
+                "chrom": ["chr1", "chr1"], "start": [0, 100],
+                "end": [100, 200], "value": values,
+            })
+        ot = OverlayTrack([
+            DataTrack(data([1.0, 2.0]), type="line"),
+            DataTrack(data([100.0, 200.0]), type="line"),
+        ])
+        fig, ax = plt.subplots()
+        ot.draw(ax, GenomicInterval("chr1", 0, 200))
+        assert ax.get_ylim() == pytest.approx((0.95, 205.0))
+        plt.close(fig)
 
 
 class TestDataTrackNewFeatures:
@@ -1281,6 +1344,30 @@ class TestDetailsAnnotationTrack:
         fig, ax = plt.subplots()
         region = GenomicInterval("chr7", 900, 2400)
         track.draw(ax, region)
+        plt.close(fig)
+
+    def test_detail_panels_are_inside_y_limits(self):
+        from geneview.genometracks._annotation import DetailsAnnotationTrack
+        track = DetailsAnnotationTrack(self._make_data())
+        fig, ax = plt.subplots()
+        track.draw(ax, GenomicInterval("chr7", 900, 2400))
+        rectangles = [p for p in ax.patches if hasattr(p, "get_y")]
+        assert rectangles
+        assert ax.get_ylim()[0] <= min(p.get_y() for p in rectangles)
+        assert any(list(line.get_ydata()) == [0.0, -0.05] for line in ax.lines)
+        plt.close(fig)
+
+    def test_feature_filter_also_filters_detail_panels(self):
+        from geneview.genometracks._annotation import DetailsAnnotationTrack
+        calls = []
+        track = DetailsAnnotationTrack(
+            self._make_data(),
+            feature_filter=lambda row: row["name"] == "feat1",
+            fun=lambda ax, identifier, region, **kwargs: calls.append(identifier),
+        )
+        fig, ax = plt.subplots()
+        track.draw(ax, GenomicInterval("chr7", 900, 2400))
+        assert calls == ["feat1"]
         plt.close(fig)
 
 

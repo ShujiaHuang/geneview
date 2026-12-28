@@ -199,11 +199,33 @@ class DataTrack(NumericTrack):
         # ``_format_y_axis`` must not override it with the value range.
         self._row_ylim = None
 
-    def get_ylim(self) -> Tuple[float, float]:
-        """Get y-axis limits, using user-provided or auto-computed."""
+    def get_ylim(self, region: Optional[GenomicInterval] = None) -> Tuple[float, float]:
+        """Get y-axis limits, using user-provided or auto-computed values.
+
+        When *region* is supplied, limits describe the values actually drawn in
+        that view (after windowing and ``transformation``), rather than extrema
+        elsewhere in the dataset that can flatten or clip the visible series.
+        """
         if self._ylim is not None:
             return self._ylim
-        return super().get_ylim()
+        if region is None:
+            return super().get_ylim()
+
+        sub = self.subset(region)
+        if sub is None or len(sub) == 0:
+            return super().get_ylim()
+        sub = sub.sort_values("start", kind="stable")
+        _, value_arrays = self._apply_window(sub)
+        vals = np.concatenate([v for _, v in value_arrays]) if value_arrays else np.array([])
+        vals = vals[np.isfinite(vals)]
+        if len(vals) == 0:
+            return (0, 1)
+        vmin, vmax = np.nanmin(vals), np.nanmax(vals)
+        if vmin == vmax:
+            vmin -= 1
+            vmax += 1
+        margin = (vmax - vmin) * 0.05
+        return (vmin - margin, vmax + margin)
 
     def draw(self, ax, region: GenomicInterval) -> None:
         """Draw the data track.
@@ -219,10 +241,12 @@ class DataTrack(NumericTrack):
         sub = self.subset(region)
         if sub is None or len(sub) == 0:
             ax.set_xlim(region.start, region.end)
-            ax.set_ylim(*self.get_ylim())
-            self._format_y_axis(ax)
+            self._format_y_axis(ax, region)
             return
 
+        # Coordinate-connected plot types require monotonic x values; sorting
+        # also makes window aggregation independent of input row order.
+        sub = sub.sort_values("start", kind="stable")
         ax.set_xlim(region.start, region.end)
 
         # Dispatch to the appropriate plot method
@@ -264,20 +288,20 @@ class DataTrack(NumericTrack):
             ax.grid(axis="y", color=self.get_param("col_grid", "#DDDDDD"),
                     linewidth=0.3, alpha=0.7, zorder=1)
 
-        self._format_y_axis(ax)
+        self._format_y_axis(ax, region)
 
         # Draw legend if requested
         if self.legend and self.groups is not None:
             ax.legend(loc="upper right", fontsize=6, framealpha=0.8)
 
-    def _format_y_axis(self, ax):
+    def _format_y_axis(self, ax, region: Optional[GenomicInterval] = None):
         """Format the y-axis with appropriate labels."""
         if self._row_ylim is not None:
             # heatmap / gradient encode values as color, not height, and manage
             # their own row-based y-range, so don't override with the value range.
             ax.set_ylim(*self._row_ylim)
         else:
-            ax.set_ylim(self.get_ylim())
+            ax.set_ylim(self.get_ylim(region))
 
         # Show y-axis with a few tick marks
         ax.spines["left"].set_visible(True)

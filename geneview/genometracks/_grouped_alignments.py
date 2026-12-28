@@ -183,29 +183,22 @@ class GroupedAlignmentsTrack(Track):
         ax.set_ylim(0, 1)
         ax.axis("off")
 
-        for i, sub_track in enumerate(self._sub_tracks):
-            # Compute vertical slice for this group (top to bottom)
+        fontsize = self.get_param("fontsize", 7)
+        for i, (sub_track, label) in enumerate(
+                zip(self._sub_tracks, self._group_labels)):
+            # Compute vertical slice for this group (top to bottom).  Each
+            # sub-track needs its own axes: drawing them all on *ax* would reset
+            # the limits repeatedly and overplot every group in the same space.
             y_top = 1.0 - i * (group_height + gap)
             y_bottom = y_top - group_height
-
-            # Set a clip region for this group
-            ax.set_ylim(0, 1)
-
-            # Draw the sub-track content in a clipped sub-region
-            # We use a transform to scale the sub-track into its slice
-            sub_track.draw(ax, region)
-
-        # Draw group labels on the left side
-        fontsize = self.get_param("fontsize", 7)
-        for i, label in enumerate(self._group_labels):
-            y_top = 1.0 - i * (group_height + gap)
-            y_mid = y_top - group_height / 2
-            ax.text(
-                region.start, y_mid, f" {label}",
+            sub_ax = ax.inset_axes([0.0, y_bottom, 1.0, group_height],
+                                   transform=ax.transAxes)
+            sub_track.draw(sub_ax, region)
+            sub_ax.text(
+                0.005, 0.5, f" {label}",
                 ha="left", va="center", fontsize=fontsize,
-                color="#555555", fontweight="bold",
-                clip_on=True, zorder=5,
-                transform=ax.transData,
+                color="#555555", fontweight="bold", zorder=5,
+                transform=sub_ax.transAxes,
             )
 
     def get_region(self) -> Optional[GenomicInterval]:

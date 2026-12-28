@@ -2,6 +2,7 @@
 
 Author: Shujia Huang
 """
+import math
 import pytest
 import matplotlib
 matplotlib.use("Agg")
@@ -315,24 +316,41 @@ class TestProportionalGeometry:
 
     def test_lens_area_contained(self):
         # Small circle fully inside the large one -> area = small circle area.
-        import math
         assert _lens_area(2.0, 0.5, 1.0) == pytest.approx(math.pi * 0.25)
+
+    def test_lens_area_equal_circles_known_value(self):
+        # Analytic unit-circle lens at d=1: 2*pi/3 - sqrt(3)/2.
+        expected = 2 * math.pi / 3 - math.sqrt(3) / 2
+        assert _lens_area(1.0, 1.0, 1.0) == pytest.approx(expected)
 
     def test_solve_distance_reproduces_overlap(self):
         r1, r2, target = 3.0, 2.5, 4.0
         d = _solve_distance(r1, r2, target)
-        assert _lens_area(r1, r2, d) == pytest.approx(target, rel=1e-3)
+        assert _lens_area(r1, r2, d) == pytest.approx(target, rel=1e-12)
 
     def test_layout_venn2_shapes(self):
         centers, radii = _layout_venn2({"10": 40, "01": 40, "11": 20})
         assert len(centers) == 2 and len(radii) == 2
         assert radii[0] == pytest.approx(radii[1])  # equal totals -> equal radii
+        assert math.pi * radii[0] ** 2 == pytest.approx(60.0)
+        assert math.pi * radii[1] ** 2 == pytest.approx(60.0)
+        distance = math.dist(centers[0], centers[1])
+        assert _lens_area(radii[0], radii[1], distance) == pytest.approx(20.0)
 
     def test_layout_venn3_shapes(self):
-        sizes = _generate_petal_sizes(
-            [set(range(0, 50)), set(range(30, 80)), set(range(20, 60))])
+        # Equal 60-element sets and 20-element pairwise intersections have an
+        # exact equilateral layout, avoiding an impossible test oracle when
+        # independently solved distances violate the triangle inequality.
+        sizes = {"100": 30, "010": 30, "001": 30, "110": 10,
+                 "101": 10, "011": 10, "111": 10}
         centers, radii = _layout_venn3(sizes)
         assert len(centers) == 3 and len(radii) == 3
+        assert [math.pi * r ** 2 for r in radii] == pytest.approx([60, 60, 60])
+        pair_overlaps = []
+        for i, j in ((0, 1), (0, 2), (1, 2)):
+            distance = math.dist(centers[i], centers[j])
+            pair_overlaps.append(_lens_area(radii[i], radii[j], distance))
+        assert pair_overlaps == pytest.approx([20.0, 20.0, 20.0])
 
 
 class TestVennProportional:

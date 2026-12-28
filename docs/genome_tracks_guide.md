@@ -1147,6 +1147,12 @@ The heatmap uses a **sequential blue gradient** (white to dark blue) by default,
 dtrack = DataTrack(data, type="line", ylim=(-10, 10))
 ```
 
+With `ylim=None` (the default), limits are computed from the **currently
+visible region**, after any windowing and `transformation`. Zooming therefore
+rescales to the displayed values instead of flattening them against extrema
+outside the view. Input rows are sorted by `start` for coordinate-connected
+plot types, so unsorted DataFrames do not produce backtracking lines.
+
 ### Combined Line + Points
 
 ```python
@@ -1356,6 +1362,14 @@ seq_track = SequenceTrack(
 )
 axes = plot_tracks([seq_track], region=GenomicInterval("chr7", 0, 80))
 ```
+
+### DataFrame Sequence
+
+A DataFrame can provide chromosome-local sequence fragments through `chrom`,
+`start`, `end`, and `seq` columns. Coordinates use the half-open `[start, end)`
+convention. Each fragment is clipped to the visible region and drawn at its
+true genomic coordinates; disjoint fragments remain separated by gaps rather
+than being concatenated into one continuous sequence.
 
 ### Loading from FASTA
 
@@ -2055,6 +2069,10 @@ dtrack2 = DataTrack(data2, type="line", name="Sample B",
 otrack = OverlayTrack([dtrack1, dtrack2], name="Comparison")
 axes = plot_tracks([gtrack, otrack], region=region)
 ```
+
+For numeric sub-tracks, the final y-axis is the union of their visible value
+ranges (including each track's transformation and explicit `ylim`), so series
+with different magnitudes remain visible together.
 
 ---
 

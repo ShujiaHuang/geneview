@@ -86,10 +86,13 @@ class TestQqplot:
         assert result_ax is ax
 
     def test_logp_false(self):
-        """Should work with logp=False."""
+        """Raw-probability plots must not claim to show -log10 values."""
         data = np.random.uniform(0.01, 1.0, 50)
         ax = qqplot(data=data, logp=False)
-        assert ax is not None
+        offsets = np.asarray(ax.collections[0].get_offsets())
+        np.testing.assert_allclose(offsets[:, 1], np.sort(data))
+        assert ax.get_xlabel() == r"$Expected(P)$"
+        assert ax.get_ylabel() == r"$Observed(P)$"
 
     def test_with_other_sample(self):
         """Should work when comparing two samples."""
@@ -98,12 +101,24 @@ class TestQqplot:
         ax = qqplot(data=data1, other=data2, logp=False)
         assert ax is not None
 
+    def test_negative_two_sample_values_are_not_clipped(self):
+        ax = qqplot(data=[-3.0, -2.0, -1.0],
+                    other=[-30.0, -20.0, -10.0], logp=False)
+        offsets = np.asarray(ax.collections[0].get_offsets())
+        assert ax.get_xlim()[1] >= offsets[:, 0].max()
+
     def test_title_with_lambda(self):
         """Title should contain lambda value."""
         data = np.random.uniform(0.01, 1.0, 100)
         ax = qqplot(data=data, title="Test ")
         title = ax.get_title()
         assert "lambda" in title.lower() or "\\lambda" in title
+
+    def test_lambda_is_one_at_the_chi_square_null_median(self):
+        # Every p=0.5 maps to chi2.ppf(0.5, 1), so observed and expected
+        # medians are identical independently of plotting implementation.
+        ax = qqplot(data=[0.5] * 4)
+        assert ax.get_title() == r"$\lambda = 1.0$"
 
     def test_default_labels(self):
         """Should set default x/y labels."""
@@ -146,6 +161,19 @@ class TestQqplot:
         ax = qqplot(data=data)
         assert ax is not None
 
+    def test_zero_pvalues_stay_finite(self):
+        ax = qqplot(data=[0.0, 0.0, 0.5, 1.0])
+        observed = np.asarray(ax.collections[0].get_offsets())[:, 1]
+        assert np.isfinite(observed).all()
+        assert "inf" not in ax.get_title().lower()
+
+    def test_non_pvalue_two_sample_plot_has_no_lambda(self):
+        rng = np.random.RandomState(1)
+        ax = qqplot(rng.normal(size=20), other=rng.normal(5, 1, size=20),
+                    logp=False, title="Two samples")
+        assert ax.get_title() == "Two samples"
+        assert "nan" not in ax.get_title().lower()
+
 
 class TestQqnorm:
     """Tests for the qqnorm function."""
@@ -157,12 +185,15 @@ class TestQqnorm:
         assert ax is not None
 
     def test_normalized_data(self):
-        """The observed data should be approximately standard normal."""
+        """Observed coordinates should be sorted population-standardized data."""
         np.random.seed(42)
         data = np.random.normal(5, 2, 200)
         ax = qqnorm(data=data)
-        # If we get here without error, normalization worked
-        assert ax is not None
+        observed = np.asarray(ax.collections[0].get_offsets())[:, 1]
+        expected = np.sort((data - data.mean()) / data.std())
+        np.testing.assert_allclose(observed, expected)
+        assert observed.mean() == pytest.approx(0.0)
+        assert observed.std() == pytest.approx(1.0)
 
     def test_with_custom_ax(self):
         """Should use the provided Axes."""
