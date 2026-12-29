@@ -303,8 +303,7 @@ def position_track_legends(records, renderer):
         member_axes = record.get("colorbar_member_axes", [])
         
         if member_axes:
-            rightmost = max(member_ax.get_window_extent(renderer=renderer).x1 
-                            for member_ax in member_axes)
+            rightmost = max(member_ax.get_window_extent(renderer=renderer).x1 for member_ax in member_axes)
             if ax_bbox.x1 < rightmost - 0.5:
                 # A shared colorbar belongs to the rightmost view.  Keep a
                 # right legend in an earlier view beside its own track.
