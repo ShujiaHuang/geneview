@@ -8,7 +8,7 @@ UCSC connection.
 Use the appropriate ``read_*`` function with a downloaded file instead.
 """
 
-from typing import Optional, Dict, Any, Union
+from typing import Optional, Dict, Any
 
 from ._base import Track, GenomicInterval
 

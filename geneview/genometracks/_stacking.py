@@ -13,7 +13,6 @@ on its start/end coordinates, ensuring no two features in the same row overlap.
 """
 
 import numpy as np
-from typing import Optional
 
 
 def compute_stacking(
@@ -24,9 +23,11 @@ def compute_stacking(
 ) -> np.ndarray:
     """Compute stack row assignments for a set of genomic features.
 
-    Uses a greedy interval-scheduling algorithm: features are sorted by start
-    position and assigned to the first available row where they don't overlap
-    any existing feature.
+    'full' gives every feature its own row; 'pack' and 'squish' use a greedy
+    interval-scheduling algorithm: features are sorted by start position and
+    assigned to the first available row where they don't overlap any existing
+    feature.  'dense' collapses everything into one row and 'hide' returns
+    zeros (callers must skip drawing entirely).
 
     Parameters
     ----------
@@ -44,6 +45,10 @@ def compute_stacking(
     np.ndarray
         Array of stack row indices (0-based) for each feature.
     """
+    if mode not in ("hide", "dense", "squish", "pack", "full"):
+        raise ValueError(f"Invalid stacking mode '{mode}'. Must be one of "
+                         f"('hide', 'dense', 'squish', 'pack', 'full').")
+
     n = len(starts)
     if n == 0:
         return np.array([], dtype=int)
@@ -54,7 +59,11 @@ def compute_stacking(
     if mode == "dense":
         return np.zeros(n, dtype=int)
 
-    # For 'full', 'pack', 'squish' - use greedy interval scheduling
+    if mode == "full":
+        # Each feature gets its own row, even when intervals don't overlap.
+        return np.arange(n, dtype=int)
+
+    # For 'pack' and 'squish' - use greedy interval scheduling
     return _greedy_stacking(starts, ends, min_distance)
 
 

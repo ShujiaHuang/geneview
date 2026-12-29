@@ -154,6 +154,18 @@ class TestStacking:
         result2 = compute_stacking(starts, ends, mode="squish", min_distance=2)
         assert get_num_stacks(result2) == 2
 
+    def test_full_mode_own_row(self):
+        # 'full' gives every feature its own row, even without overlaps.
+        starts = np.array([1, 10, 20])
+        ends = np.array([5, 15, 25])
+        result = compute_stacking(starts, ends, mode="full")
+        assert get_num_stacks(result) == 3
+        assert len(set(result)) == 3
+
+    def test_invalid_mode_raises(self):
+        with pytest.raises(ValueError, match="Invalid stacking mode"):
+            compute_stacking(np.array([1]), np.array([5]), mode="bogus")
+
     def test_get_stack_heights(self):
         stacks = np.array([0, 0, 1, 1, 2])
         info = get_stack_heights(stacks, mode="squish")
@@ -738,6 +750,90 @@ class TestOverlayTrack:
         fig, ax = plt.subplots()
         ot.draw(ax, GenomicInterval("chr1", 0, 200))
         assert ax.get_ylim() == pytest.approx((0.95, 205.0))
+        plt.close(fig)
+
+    def test_call_kwargs_reach_children_and_state_restored(self):
+        dt = DataTrack(_make_data(), type="line")
+        dp_before = dt.display_params()
+        explicit_before = set(dt._explicit_params)
+        ot = OverlayTrack([dt])
+        region = GenomicInterval("chr7", 1000, 2050)
+        axes = plot_tracks([ot], region=region, col="red", figsize=(8, 3))
+        line_colors = [l.get_color() for ax in axes for l in ax.get_lines()]
+        assert "red" in line_colors
+        # Call-scoped parameters must not leak into the child track.
+        assert dt.display_params() == dp_before
+        assert dt._explicit_params == explicit_before
+        assert not hasattr(dt, "_gv_style")
+        plt.close("all")
+
+    def test_overlay_display_params_apply_to_children(self):
+        dt1 = DataTrack(_make_data(seed=1), type="line")
+        dt2 = DataTrack(_make_data(seed=2), type="line")
+        ot = OverlayTrack([dt1, dt2], display_params={"col": "red"})
+        region = GenomicInterval("chr7", 1000, 2050)
+        axes = plot_tracks([ot], region=region, figsize=(8, 3))
+        line_colors = [l.get_color() for ax in axes for l in ax.get_lines()]
+        assert line_colors.count("red") == 2
+        # Children are restored after rendering.
+        assert dt1.get_param("col") == "#0080FF"
+        assert dt2.get_param("col") == "#0080FF"
+        plt.close("all")
+
+    def test_scheme_reaches_overlay_children(self):
+        data = pd.DataFrame({
+            "chrom": ["chr7"] * 2,
+            "start": [1000, 1500], "end": [1300, 1800],
+            "gene_name": ["A", "B"],
+        })
+        at = AnnotationTrack(data)
+        ot = OverlayTrack([at])
+        region = GenomicInterval("chr7", 900, 2000)
+        axes = plot_tracks([ot], region=region, scheme="genes", figsize=(8, 3))
+        colors = {tuple(np.round(p.get_facecolor(), 3))
+                  for ax in axes for p in ax.patches}
+        assert len(colors) == 2
+        assert not hasattr(at, "_scheme_color_map")
+        plt.close("all")
+
+
+class TestStackingRendering:
+    """'hide' draws nothing; 'full' puts every feature on its own row."""
+
+    def _annotation_data(self):
+        return pd.DataFrame({
+            "chrom": ["chr7"] * 3,
+            "start": [1000, 2000, 3000],
+            "end": [1500, 2500, 3500],
+            "name": ["a", "b", "c"],
+        })
+
+    def test_annotation_hide_draws_nothing(self):
+        track = AnnotationTrack(self._annotation_data(), stacking="hide")
+        fig, ax = plt.subplots()
+        track.draw(ax, GenomicInterval("chr7", 0, 5000))
+        assert len(ax.patches) == 0
+        assert len(ax.get_lines()) == 0
+        assert len(ax.texts) == 0
+        plt.close(fig)
+
+    def test_gene_region_hide_draws_nothing(self):
+        track = GeneRegionTrack(_make_gene_data(), stacking="hide")
+        fig, ax = plt.subplots()
+        track.draw(ax, GenomicInterval("chr7", 0, 5000))
+        assert len(ax.patches) == 0
+        assert len(ax.get_lines()) == 0
+        assert len(ax.texts) == 0
+        plt.close(fig)
+
+    def test_annotation_full_rows_are_distinct(self):
+        track = AnnotationTrack(self._annotation_data(), stacking="full")
+        fig, ax = plt.subplots()
+        track.draw(ax, GenomicInterval("chr7", 0, 5000))
+        assert len(ax.patches) == 3
+        y_centers = {round(float(np.mean(p.get_path().vertices[:, 1])), 4)
+                     for p in ax.patches}
+        assert len(y_centers) == 3
         plt.close(fig)
 
 
@@ -1750,6 +1846,28 @@ class TestSchemes:
         axes = plot_tracks([grt], region=region, scheme="genes", figsize=(8, 3))
         assert len(axes) == 1
         plt.close("all")
+
+    def test_genes_scheme_colors_rendered(self):
+        # The per-group colour map must actually drive feature colours.
+        data = pd.DataFrame({
+            "chrom": ["chr7"] * 4,
+            "start": [1000, 2000, 3000, 4000],
+            "end": [1500, 2500, 3500, 4500],
+            "gene_name": ["G1", "G2", "G1", "G2"],
+            "feature": ["gene"] * 4,
+        })
+        region = GenomicInterval("chr7", 0, 5000)
+        for cls in (GeneRegionTrack, AnnotationTrack):
+            track = cls(data)
+            axes = plot_tracks([track], region=region, scheme="genes",
+                               figsize=(8, 3))
+            colors = {tuple(np.round(p.get_facecolor(), 3))
+                      for ax in axes for p in ax.patches}
+            assert len(colors) == 2, cls.__name__
+            # Call-scoped scheme state is restored afterwards.
+            assert not hasattr(track, "_scheme_color_map")
+            assert not hasattr(track, "_scheme_group_col")
+            plt.close("all")
 
 
 # =============================================================================

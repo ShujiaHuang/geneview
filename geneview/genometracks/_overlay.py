@@ -85,24 +85,38 @@ class OverlayTrack(Track):
             ax.set_ylim(0, 1)
             return
 
-        # Draw each track on the same axes.  Numeric sub-tracks format their
-        # own axes while drawing, so restore a shared value range afterwards;
-        # otherwise the last series silently clips all earlier ones.
-        value_ylims = []
-        for track in self.track_list:
-            track.draw(ax, region)
-            if not isinstance(track, NumericTrack):
-                continue
-            if getattr(track, "_row_ylim", None) is not None:
-                continue  # heatmap/gradient rows are not numeric value axes
-            if isinstance(track, DataTrack):
-                value_ylims.append(track.get_ylim(region))
-            else:
-                value_ylims.append(track.get_ylim())
+        # The container's explicit display parameters apply to all contained
+        # tracks (a child's own explicit parameters still win).  Snapshot the
+        # children so neither this propagation nor their draw() side effects
+        # leak past this call.
+        from ._track_plot import _temporary_track_state
 
-        if value_ylims:
-            ax.set_ylim(min(v[0] for v in value_ylims),
-                        max(v[1] for v in value_ylims))
+        with _temporary_track_state(self.track_list):
+            explicit = getattr(self, "_explicit_params", set())
+            for track in self.track_list:
+                child_explicit = getattr(track, "_explicit_params", set())
+                for key in explicit:
+                    if key not in child_explicit:
+                        track._dp[key] = self._dp[key]
+
+            # Draw each track on the same axes.  Numeric sub-tracks format their
+            # own axes while drawing, so restore a shared value range afterwards;
+            # otherwise the last series silently clips all earlier ones.
+            value_ylims = []
+            for track in self.track_list:
+                track.draw(ax, region)
+                if not isinstance(track, NumericTrack):
+                    continue
+                if getattr(track, "_row_ylim", None) is not None:
+                    continue  # heatmap/gradient rows are not numeric value axes
+                if isinstance(track, DataTrack):
+                    value_ylims.append(track.get_ylim(region))
+                else:
+                    value_ylims.append(track.get_ylim())
+
+            if value_ylims:
+                ax.set_ylim(min(v[0] for v in value_ylims),
+                            max(v[1] for v in value_ylims))
 
     def get_region(self) -> Optional[GenomicInterval]:
         """Return the region from the first contained track that has one."""

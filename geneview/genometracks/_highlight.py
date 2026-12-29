@@ -10,9 +10,7 @@ Ported from Gviz's HighlightTrack-class.R.
 
 from typing import Optional, List, Dict, Any, Union
 
-import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 
 from ._base import Track, RangeTrack, GenomicInterval

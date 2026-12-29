@@ -35,17 +35,15 @@ Supports transcript grouping, strand-aware coloring, and gene/transcript/exon la
 Ported from Gviz's GeneRegionTrack-class.R and pyGenomeTracks' BedTrack.py.
 """
 
-from typing import Optional, List, Dict, Any, Union
-from collections import defaultdict
+from typing import Optional, Dict, Any, Union
 from packaging.version import Version
 
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 
 from ._base import StackedTrack, GenomicInterval
-from ._stacking import compute_stacking, get_stack_heights, get_num_stacks
+from ._stacking import compute_stacking, get_num_stacks
 from matplotlib.lines import Line2D
 
 
@@ -221,6 +219,13 @@ class GeneRegionTrack(StackedTrack):
         region : GenomicInterval
             The genomic region to display.
         """
+        if self.stacking == "hide":
+            # 'hide' means no features are shown at all.
+            ax.set_xlim(region.start, region.end)
+            ax.set_ylim(0, 1)
+            ax.axis("off")
+            return
+
         sub = self.subset(region)
         if sub is None or len(sub) == 0:
             ax.set_xlim(region.start, region.end)
@@ -289,10 +294,7 @@ class GeneRegionTrack(StackedTrack):
             group_to_stack = None
 
         # Calculate layout
-        if group_to_stack is not None:
-            total_rows = get_num_stacks(stacks)
-        else:
-            total_rows = get_num_stacks(stacks)
+        total_rows = get_num_stacks(stacks)
 
         if total_rows == 0:
             total_rows = 1
@@ -346,13 +348,20 @@ class GeneRegionTrack(StackedTrack):
                 
         else:
             # No grouping - draw individual features
+            scheme_map = getattr(self, "_scheme_color_map", None)
+            scheme_col = getattr(self, "_scheme_group_col", None)
+            has_scheme = bool(scheme_map) and scheme_col in sub.columns
             for i, (idx, row) in enumerate(sub.iterrows()):
                 stack_row = stacks[i] if len(stacks) > i else 0
                 y_center = y_positions[stack_row]
-                self._draw_single_feature(
-                    ax, row, region, y_center, row_height,
-                    fill_color, fill_utr, edge_color, lwd, alpha,
-                )
+                row_fill = fill_color
+                if has_scheme:
+                    value = row.get(scheme_col)
+                    if pd.notna(value) and value in scheme_map:
+                        row_fill = scheme_map[value]
+
+                self._draw_single_feature(ax, row, region, y_center, row_height,
+                                          row_fill, fill_utr, edge_color, lwd, alpha)
 
         ax.axis("off")
 
@@ -618,23 +627,20 @@ class GeneRegionTrack(StackedTrack):
         features = grp_sorted["feature"].astype(str).str.lower().str.strip() if "feature" in grp_sorted.columns else pd.Series(["exon"] * len(grp_sorted))
         has_cds = features.isin({"cds"}).any()
         has_utr = features.isin({"utr", "utr5", "utr3", "five_prime_utr",
-                                  "three_prime_utr", "5utr", "3utr",
-                                  "ncrna", "nc_rna"}).any()
+                                 "three_prime_utr", "5utr", "3utr",
+                                 "ncrna", "nc_rna"}).any()
 
         if not has_cds and not has_utr:
             # All features are generic 'exon' – treat as coding
-            return [
-                (int(r["start"]), int(r["end"]), "coding")
-                for _, r in grp_sorted.iterrows()
-            ]
+            return [(int(r["start"]), int(r["end"]), "coding")
+                    for _, r in grp_sorted.iterrows()]
 
         positions = []
         for (_, r), feat in zip(grp_sorted.iterrows(), features):
             s, e = int(r["start"]), int(r["end"])
             if feat in {"cds"}:
                 positions.append((s, e, "coding"))
-            elif feat in {"utr", "utr5", "utr3", "five_prime_utr",
-                          "three_prime_utr", "5utr", "3utr",
+            elif feat in {"utr", "utr5", "utr3", "five_prime_utr", "three_prime_utr", "5utr", "3utr",
                           "ncrna", "nc_rna", "start_codon", "stop_codon"}:
                 positions.append((s, e, "UTR"))
             else:
@@ -643,14 +649,34 @@ class GeneRegionTrack(StackedTrack):
 
         return positions
 
-    def _draw_transcript(self, ax, grp, region, y_center, row_height,
-                         fill_color, fill_utr, edge_color, intron_color, lwd, alpha):
+    def _scheme_color_for(self, grp):
+        """Return the call-scoped scheme colour for a transcript group, or None.
+
+        ``plot_tracks(scheme=...)`` stores a per-gene/transcript colour map on
+        the track; it takes precedence over the strand-based fill defaults.
+        """
+        scheme_map = getattr(self, "_scheme_color_map", None)
+        scheme_col = getattr(self, "_scheme_group_col", None)
+        if not scheme_map or scheme_col not in grp.columns:
+            return None
+
+        values = grp[scheme_col].dropna()
+        if len(values) == 0:
+            return None
+
+        return scheme_map.get(values.iloc[0])
+
+    def _draw_transcript(self, ax, grp, region, y_center, row_height, fill_color,
+                         fill_utr, edge_color, intron_color, lwd, alpha):
         """Draw a complete transcript, dispatching to style-specific methods."""
         grp = self._deduplicate_features(grp).sort_values("start")
         strand = grp["strand"].iloc[0] if "strand" in grp.columns else "*"
 
-        # Strand-based coloring
-        if strand == "-" and hasattr(self, '_fill_rev'):
+        # Strand-based coloring; a call-scoped scheme colour wins over both.
+        scheme_color = self._scheme_color_for(grp)
+        if scheme_color is not None:
+            tx_color = scheme_color
+        elif strand == "-" and hasattr(self, '_fill_rev'):
             tx_color = self._fill_rev
         else:
             tx_color = fill_color
@@ -723,7 +749,6 @@ class GeneRegionTrack(StackedTrack):
             return
         
         positions = self._widen_positions(positions, region)
-        span = region.end - region.start
 
         # --- Step 1: Draw backbone line from transcript start to end ---
         # True transcript bounds come from the full data: subset() drops
@@ -1137,7 +1162,6 @@ class GeneRegionTrack(StackedTrack):
         thick_frac = 0.7
         half_box_h = row_height * thick_frac * 0.5  # half-height exons
 
-        y_bottom = y_center + half_box_h
         y_top_intron = y_center - row_height * thick_frac * 0.25
 
         # Draw TSS arrow + vertical line

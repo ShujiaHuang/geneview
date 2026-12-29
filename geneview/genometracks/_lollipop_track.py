@@ -21,11 +21,9 @@ import matplotlib.patches as mpatches
 from ._base import Track, GenomicInterval
 from ._mutation_features import draw_features, rescale_position
 from ._mutation_shapes import (
-    draw_circle, draw_pie, draw_fan, draw_flag, draw_pin, draw_stem,
-    draw_stem_zbend, draw_shape, draw_node_label, draw_square, draw_diamond,
-    draw_triangle_up, draw_triangle_down,
-    line_coupled_radius, _blended, _data_radius,
-    resolve_style_visuals,
+    draw_pie, draw_flag, draw_pin, draw_stem,
+    draw_stem_zbend, draw_shape, draw_node_label,
+    line_coupled_radius, _data_radius, resolve_style_visuals,
 )
 
 
@@ -682,7 +680,6 @@ class LolliplotTrack(Track):
         xlim = ax.get_xlim()
         x_range = xlim[1] - xlim[0]
         w_inches = pos.width * fig.get_figwidth()
-        h_inches = pos.height * fig.get_figheight()
 
         # Base y for the first row of labels (above all shapes)
         label_base_y = stem_top_max + 0.04
@@ -923,7 +920,6 @@ class LolliplotTrack(Track):
             for _, group in grouped:
                 max_stacks = max(max_stacks, len(group))
 
-        score_max = max(float(snps["score"].max()), 1.0)
         v_range = stem_top_max - stem_base
 
         for x_pos, group in grouped:

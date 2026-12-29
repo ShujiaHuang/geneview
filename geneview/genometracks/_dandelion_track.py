@@ -8,7 +8,7 @@ composable track inside :func:`plot_tracks` and as a standalone plot via
 :func:`dandelion_plot`.
 """
 
-from typing import Optional, Dict, Any, List, Callable, Tuple, Union
+from typing import Optional, Dict, Any, Callable, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -17,8 +17,7 @@ from ._base import Track, GenomicInterval
 from ._mutation_features import draw_features, rescale_position
 from ._mutation_shapes import (
     draw_circle, draw_pie, draw_fan, draw_pin, draw_stem, draw_stem_bent,
-    line_coupled_radius, _blended, _data_radius,
-    resolve_style_visuals,
+    line_coupled_radius, _data_radius, resolve_style_visuals,
 )
 from ._lollipop_track import (
     _validate_snp_data, _validate_features, _snp_val,

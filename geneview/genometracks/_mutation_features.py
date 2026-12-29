@@ -7,9 +7,8 @@ on a matplotlib Axes.  Used by both :class:`Lolliplot` and
 :class:`DandelionPlot`.
 """
 
-from typing import Optional, Dict, Any, List, Tuple
+from typing import Optional, List, Tuple
 
-import numpy as np
 import pandas as pd
 import matplotlib.patches as mpatches
 

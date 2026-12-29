@@ -11,9 +11,6 @@ Ported from ``genomeview.bamtrack.GroupedBAMTrack``.
 
 from typing import Optional, Dict, Any, List, Union, Callable
 
-import numpy as np
-import matplotlib.pyplot as plt
-
 from ._base import Track, GenomicInterval
 from ._alignments_track import AlignmentsTrack
 from ._utils import match_chrom_format

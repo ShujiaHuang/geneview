@@ -6,7 +6,7 @@ AnnotationTrack objects, similar to Gviz's ``setScheme()`` / display
 parameter presets.
 """
 
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 
 # Categorical palettes for gene/transcript coloring
 _GENE_PALETTE = [

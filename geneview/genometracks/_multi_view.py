@@ -24,6 +24,7 @@ from ._ideogram import IdeogramTrack
 from ._track_plot import (
     add_panel_labels,
     _expand_tracks,
+    _collect_overlay_children,
     _determine_chromosome,
     _determine_region,
     _apply_style_to_tracks,
@@ -1076,10 +1077,16 @@ def plot_tracks_grid(
         expanded_tracks.extend(expanded)
         state_tracks.extend(expanded + highlights)
 
+    # Overlay children share the container's panel but still receive
+    # call-scoped parameters and state isolation.
+    nested_tracks = _collect_overlay_children(expanded_tracks)
+    state_tracks.extend(nested_tracks)
+    param_tracks = expanded_tracks + nested_tracks
+
     with _temporary_track_state(state_tracks):
-        _apply_style_to_tracks(expanded_tracks, resolved_style)
+        _apply_style_to_tracks(param_tracks, resolved_style)
         if kwargs:
-            for track in expanded_tracks:
+            for track in param_tracks:
                 track.set_params(kwargs)
 
         with _use_style(resolved_style):
@@ -1200,10 +1207,16 @@ def plot_tracks_multi(
         expanded_tracks.extend(expanded)
         state_tracks.extend(expanded + highlights)
 
+    # Overlay children share the container's panel but still receive
+    # call-scoped parameters and state isolation.
+    nested_tracks = _collect_overlay_children(expanded_tracks)
+    state_tracks.extend(nested_tracks)
+    param_tracks = expanded_tracks + nested_tracks
+
     with _temporary_track_state(state_tracks):
-        _apply_style_to_tracks(expanded_tracks, resolved_style)
+        _apply_style_to_tracks(param_tracks, resolved_style)
         if kwargs:
-            for track in expanded_tracks:
+            for track in param_tracks:
                 track.set_params(kwargs)
 
         with _use_style(resolved_style):

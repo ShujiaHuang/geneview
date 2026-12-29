@@ -8,12 +8,10 @@ Optionally shows a scale bar instead of a full axis.
 Ported from Gviz's GenomeAxisTrack-class.R.
 """
 
-from typing import Optional, List, Dict, Any, Union
+from typing import Optional, List, Dict, Any
 
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
-from matplotlib.ticker import FuncFormatter, MaxNLocator
 
 from ._base import Track, GenomicInterval, _format_genomic_position
 

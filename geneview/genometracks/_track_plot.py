@@ -10,7 +10,7 @@ Uses matplotlib's GridSpec for layout management.
 Ported from Gviz's plotTracks.R.
 """
 
-from typing import Optional, List, Dict, Any, Union, Tuple
+from typing import Optional, List, Any, Union, Tuple
 from contextlib import contextmanager
 from numbers import Real
 import math
@@ -20,7 +20,6 @@ import numpy as np
 import matplotlib
 import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
-from matplotlib.patches import FancyBboxPatch
 
 from ._base import Track, GenomicInterval
 from ._highlight import HighlightTrack
@@ -531,24 +530,29 @@ def plot_tracks(
     if not expanded_tracks:
         raise ValueError("No tracks to plot.")
 
-    with _temporary_track_state(expanded_tracks + highlights):
+    # Overlay children share the container's panel but still receive
+    # call-scoped parameters and state isolation.
+    nested_tracks = _collect_overlay_children(expanded_tracks)
+    param_tracks = expanded_tracks + nested_tracks
+
+    with _temporary_track_state(expanded_tracks + highlights + nested_tracks):
         # Build per-highlight target-panel mapping (Bug 1 fix)
         for hl in highlights:
             hl._target_ids = set(id(t) for t in hl.track_list)
 
         # Apply style-level defaults before call-scoped user overrides.
-        _apply_style_to_tracks(expanded_tracks, resolved_style)
+        _apply_style_to_tracks(param_tracks, resolved_style)
 
         # Apply global cex factor to all tracks without accumulating state.
         if cex is not None:
-            for track in expanded_tracks:
+            for track in param_tracks:
                 current_fs = track.get_param("fontsize", 10)
                 track._dp["fontsize"] = current_fs * cex
 
         # Apply color scheme to applicable tracks
         if scheme is not None:
             from ._schemes import apply_scheme
-            for track in expanded_tracks:
+            for track in param_tracks:
                 from ._gene_region import GeneRegionTrack
                 from ._annotation import AnnotationTrack
                 if isinstance(track, (GeneRegionTrack, AnnotationTrack)):
@@ -557,13 +561,13 @@ def plot_tracks(
         # Apply global ylim to DataTrack objects
         if ylim is not None:
             from ._data_track import DataTrack
-            for track in expanded_tracks:
+            for track in param_tracks:
                 if isinstance(track, DataTrack):
                     track._ylim = ylim
 
         # Apply global display parameters to all tracks
         if kwargs:
-            for track in expanded_tracks:
+            for track in param_tracks:
                 track.set_params(kwargs)
 
         # Determine chromosome
@@ -643,6 +647,35 @@ def _expand_tracks(track_list: List[Track]) -> Tuple[List[Track], List[Highlight
             expanded.append(track)
 
     return expanded, highlights
+
+
+def _collect_overlay_children(tracks: List[Track]) -> List[Track]:
+    """Return tracks nested inside OverlayTrack containers (recursively).
+
+    Overlay children share their container's panel instead of getting one of
+    their own, so they are not part of the expanded panel list.  Call-scoped
+    styling, cex, schemes, ylim and kwargs must still reach them, and their
+    state must be snapshotted/restored like top-level tracks.
+    """
+    from ._overlay import OverlayTrack
+
+    nested: List[Track] = []
+    seen = set()
+
+    def visit(container):
+        for child in getattr(container, "track_list", None) or []:
+            if id(child) in seen:
+                continue
+
+            seen.add(id(child))
+            nested.append(child)
+            if isinstance(child, (OverlayTrack, HighlightTrack)):
+                visit(child)
+
+    for track in tracks:
+        if isinstance(track, OverlayTrack):
+            visit(track)
+    return nested
 
 
 def _determine_chromosome(tracks: List[Track]) -> Optional[str]:

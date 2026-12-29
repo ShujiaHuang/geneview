@@ -80,6 +80,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Ubuntu 24.04 runner to avoid unexpected `ubuntu-latest` migrations.
 
 ### Fixed
+- **Stacking mode semantics (`AnnotationTrack` / `GeneRegionTrack`):**
+  `stacking="full"` now gives every feature its own row as documented,
+  instead of silently behaving like `squish`/`pack`; `stacking="hide"` now
+  draws an empty panel instead of collapsing all features into one row.
+  `compute_stacking()` rejects unknown mode names with `ValueError`.
+- **Color schemes actually color features:** `plot_tracks(scheme="genes" /
+  "transcripts")` previously stored a per-group color map that no drawing
+  code read, so features kept their default fill. `GeneRegionTrack` and
+  `AnnotationTrack` now resolve scheme colors per gene/transcript group
+  (overriding strand/feature defaults), and the call-scoped scheme state is
+  restored after rendering.
+- **OverlayTrack parameter propagation and state isolation:** tracks nested
+  in an `OverlayTrack` now receive call-scoped `style`, `cex`, `scheme`,
+  `ylim`, and display-parameter kwargs in `plot_tracks()`,
+  `plot_tracks_grid()`, and `plot_tracks_multi()`, and their state is
+  snapshotted/restored like top-level tracks. The container's documented
+  `display_params` are applied to contained tracks (a child's own explicit
+  display parameters still take precedence) and no longer leak past the
+  draw call.
 - **Export fidelity and canvas semantics:** `save_figure()` now implements
   `bbox_inches="standard"` without Matplotlib errors, preserving exact Figure
   dimensions and DPI while leaving canvas geometry and global style state

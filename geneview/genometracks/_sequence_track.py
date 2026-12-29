@@ -10,8 +10,6 @@ Ported from Gviz's SequenceTrack-class.R.
 
 from typing import Optional, Dict, Any, Union
 
-import numpy as np
-import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 
 from ._base import Track, GenomicInterval
@@ -200,7 +198,6 @@ class SequenceTrack(Track):
             return
 
         span = region.end - region.start
-        bp_per_pixel = span / max(1, ax.get_window_extent().width if hasattr(ax, "get_window_extent") else 800)
 
         if span <= self.min_width and not self.noLetters:
             for start, end, seq in segments:

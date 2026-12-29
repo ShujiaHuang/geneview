@@ -9,7 +9,7 @@ computed so they appear perfectly circular on screen regardless of the
 data-axis aspect ratio.
 """
 
-from typing import Optional, List, Tuple
+from typing import Tuple
 
 import numpy as np
 import matplotlib.patches as mpatches
@@ -390,7 +390,6 @@ def draw_flag(ax, x, y, radius_axes, color, edgecolor="black",
     xlim = ax.get_xlim()
     x_range = xlim[1] - xlim[0]
     w_inches = pos.width * fig.get_figwidth()
-    h_inches = pos.height * fig.get_figheight()
 
     # Banner dimensions in data-y units
     banner_h = ry * 2.5          # banner height

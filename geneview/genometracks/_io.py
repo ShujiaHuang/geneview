@@ -11,7 +11,7 @@ All readers return pandas DataFrames with standardized column names.
 """
 
 import os
-from typing import Optional, Union
+from typing import Optional
 from urllib.parse import unquote
 
 from collections import OrderedDict

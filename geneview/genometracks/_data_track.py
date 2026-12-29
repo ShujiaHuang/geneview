@@ -15,7 +15,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 from matplotlib.colors import LinearSegmentedColormap, Normalize
-from matplotlib.collections import PolyCollection, PatchCollection
+from matplotlib.collections import PatchCollection
 from matplotlib.cm import ScalarMappable
 
 from ._base import NumericTrack, GenomicInterval
@@ -555,7 +555,6 @@ class DataTrack(NumericTrack):
         value_arrays = _precomputed if _precomputed else self._get_value_arrays(data)
 
         for i, (col_name, values) in enumerate(value_arrays):
-            color = colors[i % len(colors)]
             # Draw vertical bars centered on each bin
             for j, (s, e, v) in enumerate(zip(data["start"], data["end"], values)):
                 if np.isnan(v):

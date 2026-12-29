@@ -10,8 +10,6 @@ Ported from the genomeview examples notebook (VCFTrack extension).
 
 from typing import Optional, Callable, Dict, Any, List
 
-import numpy as np
-import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 
 from ._base import Track, GenomicInterval
@@ -199,7 +197,6 @@ class VCFTrack(Track):
             return
 
         rows = self._stack_variants(variants, region)
-        n_rows = max(rows) + 1 if rows else 1
 
         span = region.end - region.start
         min_w = span * self.min_variant_width

@@ -7,17 +7,16 @@ for grouped features, strand direction, and multiple stacking modes.
 Ported from Gviz's AnnotationTrack-class.R.
 """
 
-from typing import Optional, List, Dict, Any, Union, Callable
+from typing import Optional, Dict, Any, Union, Callable
 from itertools import cycle
 
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
-from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
+from matplotlib.patches import FancyBboxPatch
 
 from ._base import StackedTrack, GenomicInterval
-from ._stacking import compute_stacking, get_stack_heights, get_num_stacks
+from ._stacking import get_stack_heights
 
 
 # Default feature colors by feature type (Gviz palette)
@@ -163,6 +162,13 @@ class AnnotationTrack(StackedTrack):
         region : GenomicInterval
             The genomic region to display.
         """
+        if self.stacking == "hide":
+            # 'hide' means no features are shown at all.
+            ax.set_xlim(region.start, region.end)
+            ax.set_ylim(0, 1)
+            ax.axis("off")
+            return
+
         sub = self.subset(region)
         if sub is not None and self.feature_filter is not None:
             sub = sub[sub.apply(self.feature_filter, axis=1)].reset_index(drop=True)
@@ -197,7 +203,6 @@ class AnnotationTrack(StackedTrack):
 
         # Get feature column for coloring
         has_feature = "feature" in sub.columns
-        has_name = "name" in sub.columns or "id" in sub.columns
         label_col = "name" if "name" in sub.columns else ("id" if "id" in sub.columns else None)
 
         # Color cycle for unknown features.  Under a journal style, use its
@@ -223,6 +228,12 @@ class AnnotationTrack(StackedTrack):
 
         span = region.end - region.start
 
+        # Call-scoped colour scheme (plot_tracks(scheme=...)); takes precedence
+        # over the feature-type defaults when the row's group has a colour.
+        scheme_map = getattr(self, "_scheme_color_map", None)
+        scheme_col = getattr(self, "_scheme_group_col", None)
+        has_scheme = bool(scheme_map) and scheme_col in sub.columns
+
         for i, (idx, row) in enumerate(sub.iterrows()):
             stack_row = stacks[i]
             y_center = y_positions[stack_row] if total_rows > 0 else 0.5
@@ -237,7 +248,15 @@ class AnnotationTrack(StackedTrack):
                 continue
 
             # Determine color
-            if has_feature and pd.notna(row.get("feature")):
+            scheme_color = None
+            if has_scheme:
+                value = row.get(scheme_col)
+                if pd.notna(value) and value in scheme_map:
+                    scheme_color = scheme_map[value]
+
+            if scheme_color is not None:
+                color = scheme_color
+            elif has_feature and pd.notna(row.get("feature")):
                 feat = row["feature"]
                 if feat in self._feature_colors:
                     color = self._feature_colors[feat]
@@ -304,15 +323,13 @@ class AnnotationTrack(StackedTrack):
 
         # Draw group annotations with connecting lines (Task 13)
         if self.group_annotation and "group" in sub.columns:
-            self._draw_group_annotations(ax, sub, region, stacks, stack_info)
+            self._draw_group_annotations(ax, sub, region)
 
-    def _draw_group_annotations(self, ax, data, region, stacks, stack_info):
+    def _draw_group_annotations(self, ax, data, region):
         """Draw group labels and connecting lines for grouped features."""
         if "group" not in data.columns:
             return
 
-        y_positions = stack_info["y_positions"]
-        total_rows = stack_info["total_rows"]
         line_color = self.get_param("col_line", "#888888")
         fontsize = self.get_param("fontsize", 7)
 
@@ -760,6 +777,13 @@ class DetailsAnnotationTrack(AnnotationTrack):
         region : GenomicInterval
             The genomic region to display.
         """
+        if self.stacking == "hide":
+            # 'hide' suppresses features and their detail panels alike.
+            ax.set_xlim(region.start, region.end)
+            ax.set_ylim(0, 1)
+            ax.axis("off")
+            return
+
         # Draw the main annotation track in the upper portion
         sub = self.subset(region)
         if sub is not None and self.feature_filter is not None:

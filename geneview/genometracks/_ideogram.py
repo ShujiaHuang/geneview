@@ -7,14 +7,12 @@ centromere position, and a highlight box indicating the current genomic region.
 Ported from Gviz's IdeogramTrack-class.R.
 """
 
-from typing import Optional, List, Dict, Any, Union
+from typing import Optional, Dict, Any, Union
 
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
-from matplotlib.patches import FancyBboxPatch, Polygon
-from matplotlib.path import Path
+from matplotlib.patches import Polygon
 
 from ._base import Track, GenomicInterval
 from ..utils._dataset import load_dataset
@@ -342,8 +340,7 @@ class IdeogramTrack(Track):
             (cent_end, 1 - margin_y),
             (mid, 0.5),
         ]
-        tri_right = Polygon(verts_right, closed=True,
-                            facecolor=acen_color, edgecolor=acen_color,
+        tri_right = Polygon(verts_right, closed=True, facecolor=acen_color, edgecolor=acen_color,
                             linewidth=0.5, zorder=4)
         ax.add_patch(tri_right)
 
@@ -365,7 +362,6 @@ class IdeogramTrack(Track):
     def _draw_cap(self, ax, x, margin_y, side, nearest_band):
         """Draw a rounded cap at the chromosome end."""
         color = _get_band_color(nearest_band["gieStain"]) if nearest_band is not None else "#FFFFFF"
-        cap_width = 0.01  # Small cap width as fraction of chromosome
 
         if side == "left":
             # Left rounded cap
