@@ -1000,7 +1000,7 @@ Comprehensive documentation is available:
 
 ## Dependencies
 
-**Geneview** supports Python 3.8+ and requires the following packages:
+**Geneview** supports Python 3.11+ and requires the following packages:
 
 - [numpy](http://www.numpy.org/)
 - [scipy](http://www.scipy.org/)

@@ -39,6 +39,7 @@ if __name__ == "__main__":
           license=meta.__LICENSE__,
           url=meta.__URL__,
           version=meta.__VERSION__,
+          python_requires=">=3.11",
           download_url=meta.__DOWNLOAD_URL__,
           install_requires=[
               "numpy",
@@ -61,9 +62,9 @@ if __name__ == "__main__":
           },
           classifiers=[
              "Intended Audience :: Science/Research",
-             "Programming Language :: Python :: 3.9",
-             "Programming Language :: Python :: 3.10",
+             "Programming Language :: Python :: 3.11",
              "Programming Language :: Python :: 3.12",
+             "Programming Language :: Python :: 3.13",
              "License :: OSI Approved :: BSD License",
              "Topic :: Scientific/Engineering :: Bio-Informatics",
              "Topic :: Scientific/Engineering :: Visualization",

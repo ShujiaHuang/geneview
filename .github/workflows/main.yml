@@ -15,21 +15,22 @@ env:
 # A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
   run-tests:
-    runs-on: ubuntu-latest
+    # Pin the runner so ubuntu-latest migrations do not change Python availability.
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
-        python: [3.9.x, 3.10.x, 3.12.x]
+        python: [3.11.x, 3.12.x, 3.13.x]
         target: [test]
         backend: [agg]
 
         include:
-          - python: 3.9.x
+          - python: 3.11.x
             target: unittests
             backend: agg
-          - python: 3.10.x
+          - python: 3.12.x
             target: test
             backend: tkagg
-          - python: 3.12.x
+          - python: 3.13.x
             target: test
             backend: tkagg
 

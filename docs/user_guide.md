@@ -61,7 +61,7 @@ pip install geneview
 pip install geneview[genometracks]
 ```
 
-**Requirements:** Python >= 3.8, matplotlib, pandas, numpy, scipy.
+**Requirements:** Python >= 3.11, matplotlib, pandas, numpy, scipy.
 
 ---
 

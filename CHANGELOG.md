@@ -74,6 +74,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - New example `examples/scripts/genome_tracks_gene_region_readability.py`
     and guide section "Gene-Body Readability" in `docs/genome_tracks_guide.md`.
 
+### Changed
+- **Python support:** the minimum supported version is now Python 3.11; Python
+  3.9 and 3.10 are no longer supported. CI covers Python 3.11–3.13 and uses an
+  Ubuntu 24.04 runner to avoid unexpected `ubuntu-latest` migrations.
+
 ### Fixed
 - **Export fidelity and canvas semantics:** `save_figure()` now implements
   `bbox_inches="standard"` without Matplotlib errors, preserving exact Figure
