@@ -24,7 +24,7 @@ import matplotlib.pyplot as plt
 from PIL import Image
 
 from geneview.genometracks._base import GenomicInterval, Track
-from geneview.genometracks._utils import match_chrom_format
+from geneview.genometracks._utils import _require_package, match_chrom_format
 from geneview.genometracks._mismatch_counts import MismatchCounts, _TYPES_TO_ID, _N_TYPES
 from geneview.genometracks._annotation import AnnotationTrack
 from geneview.genometracks._data_track import DataTrack
@@ -122,6 +122,24 @@ class TestMatchChromFormat:
         keys = [str(i) for i in range(1, 23)]
         assert match_chrom_format("chr22", keys) == "22"
         assert match_chrom_format("1", [f"chr{i}" for i in range(1, 23)]) == "chr1"
+
+
+class TestRequirePackage:
+
+    def test_returns_imported_module(self):
+        import math
+        assert _require_package("math", "for testing") is math
+
+    def test_preserves_actionable_error_text(self):
+        with pytest.raises(ImportError) as exc_info:
+            _require_package(
+                "_geneview_missing_optional_dependency", "to read test files",
+            )
+        assert str(exc_info.value) == (
+            "The '_geneview_missing_optional_dependency' package is required "
+            "to read test files. Install it with: "
+            "pip install _geneview_missing_optional_dependency"
+        )
 
 
 class TestIsPairedEnd:

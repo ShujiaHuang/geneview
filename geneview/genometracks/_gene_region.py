@@ -1333,45 +1333,6 @@ class GeneRegionTrack(StackedTrack):
         )
         ax.add_patch(rect)
 
-    def _draw_strand_chevrons(self, ax, x_start, x_end, y_center, height, strand, region):
-        """Draw small chevron arrows inside exon boxes to indicate strand."""
-        span = region.end - region.start
-        box_width = x_end - x_start
-        if box_width < span * 0.005:
-            return  # Box too small for chevrons
-
-        chevron_size = min(height * 0.3, box_width * 0.1)
-        if chevron_size < 1:
-            return
-
-        # Draw 1-3 chevrons depending on box width
-        n_chevrons = min(3, max(1, int(box_width / (chevron_size * 4))))
-        mid_x = (x_start + x_end) / 2
-        spacing = chevron_size * 2
-
-        for i in range(n_chevrons):
-            cx = mid_x + (i - (n_chevrons - 1) / 2) * spacing
-
-            if strand == "+":
-                verts = [
-                    (cx - chevron_size / 2, y_center - chevron_size / 2),
-                    (cx + chevron_size / 2, y_center),
-                    (cx - chevron_size / 2, y_center + chevron_size / 2),
-                ]
-            else:
-                verts = [
-                    (cx + chevron_size / 2, y_center - chevron_size / 2),
-                    (cx - chevron_size / 2, y_center),
-                    (cx + chevron_size / 2, y_center + chevron_size / 2),
-                ]
-
-            line = mpatches.Polygon(
-                verts, closed=False,
-                facecolor="none", edgecolor="white",
-                linewidth=1.0, alpha=0.7, zorder=4,
-            )
-            ax.add_patch(line)
-
     def _draw_intron_arrows(self, ax, x_start, x_end, y_center, row_height,
                             strand, color, lwd, alpha, region):
         """Draw directional chevron arrows along an intron line.

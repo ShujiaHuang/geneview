@@ -16,8 +16,8 @@ import matplotlib.patches as mpatches
 from matplotlib.patches import Arc
 
 from ._base import Track, StackedTrack, GenomicInterval
-from ._utils import match_chrom_format
-from ._io import open_alignment_file
+from ._utils import _require_package, match_chrom_format
+from ._io import _get_alignment_region, open_alignment_file
 from ._sequence_track import _DEFAULT_NUC_COLORS as _NUC_COLORS
 
 
@@ -27,8 +27,6 @@ _CIGAR_I = 1   # insertion to reference
 _CIGAR_D = 2   # deletion from reference
 _CIGAR_N = 3   # skipped region (intron)
 _CIGAR_S = 4   # soft clipping
-_CIGAR_H = 5   # hard clipping
-_CIGAR_P = 6   # padding
 _CIGAR_EQ = 7  # sequence match
 _CIGAR_X = 8   # sequence mismatch
 
@@ -272,14 +270,7 @@ class AlignmentsTrack(StackedTrack):
 
     def _import_pysam(self):
         """Import pysam or raise a clear error."""
-        try:
-            import pysam
-            return pysam
-        except ImportError:
-            raise ImportError(
-                "The 'pysam' package is required for AlignmentsTrack. "
-                "Install it with: pip install pysam"
-            )
+        return _require_package("pysam", "for AlignmentsTrack")
 
     def _fetch_reads(self, region: GenomicInterval):
         """Fetch reads overlapping the region. Returns pysam AlignmentFile and list.
@@ -876,17 +867,11 @@ class AlignmentsTrack(StackedTrack):
         """Return the region covered by the BAM file (from index)."""
         try:
             self._import_pysam()
-            aln = open_alignment_file(self.filepath, reference=self.reference)
-            try:
-                refs = aln.references
-                lengths = aln.lengths
-            finally:
-                aln.close()
-            if refs:
-                return GenomicInterval(refs[0], 0, int(lengths[0]))
         except Exception:
-            pass
-        return None
+            return None
+        return _get_alignment_region(
+            self.filepath, reference=self.reference, opener=open_alignment_file,
+        )
 
 
 class BAMCoverageTrack(Track):
@@ -959,14 +944,7 @@ class BAMCoverageTrack(Track):
         self.transformation = transformation
 
     def _import_pysam(self):
-        try:
-            import pysam
-            return pysam
-        except ImportError:
-            raise ImportError(
-                "The 'pysam' package is required for BAMCoverageTrack. "
-                "Install it with: pip install pysam"
-            )
+        return _require_package("pysam", "for BAMCoverageTrack")
 
     def draw(self, ax, region: GenomicInterval) -> None:
         """Draw coverage line or filled area."""
@@ -1030,14 +1008,8 @@ class BAMCoverageTrack(Track):
         """Return the region covered by the BAM file (from index)."""
         try:
             self._import_pysam()
-            aln = open_alignment_file(self.filepath, reference=self.reference)
-            try:
-                refs = aln.references
-                lengths = aln.lengths
-            finally:
-                aln.close()
-            if refs:
-                return GenomicInterval(refs[0], 0, int(lengths[0]))
         except Exception:
-            pass
-        return None
+            return None
+        return _get_alignment_region(
+            self.filepath, reference=self.reference, opener=open_alignment_file,
+        )

@@ -87,6 +87,23 @@ class TestOpenAlignmentFile:
 class TestReferencePlumbing:
     """Each alignment reader must forward its reference to the open helper."""
 
+    @pytest.mark.parametrize("track_class", [AlignmentsTrack, BAMCoverageTrack])
+    def test_get_region_preserves_import_hook(self, monkeypatch, track_class):
+        import geneview.genometracks._alignments_track as mod
+
+        track = track_class(filepath="s.cram")
+        calls = []
+        monkeypatch.setattr(track, "_import_pysam", lambda: calls.append("import"))
+
+        def open_spy(filepath, reference=None):
+            calls.append("open")
+            return _FakeAln()
+
+        monkeypatch.setattr(mod, "open_alignment_file", open_spy)
+        region = track.get_region()
+        assert calls == ["import", "open"]
+        assert (region.chrom, region.start, region.end) == ("chr1", 0, 10000)
+
     def test_alignments_track_forwards_reference(self, monkeypatch):
         import geneview.genometracks._alignments_track as mod
         rec = []

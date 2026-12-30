@@ -310,20 +310,6 @@ class Track(ABC):
         """Return the full genomic extent of this track, or None if not applicable."""
         return None
 
-    def _format_axis(self, ax, region: GenomicInterval, show_xlabel: bool = True):
-        """Common axis formatting for genomic tracks."""
-        ax.set_xlim(region.start, region.end)
-        ax.get_yaxis().set_visible(False)
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-        ax.spines["left"].set_visible(False)
-        if not show_xlabel:
-            ax.set_xticklabels([])
-        else:
-            ax.xaxis.set_major_formatter(
-                _genomic_position_formatter(region.end - region.start)
-            )
-
     def __repr__(self):
         non_default = ", ".join(
             f"{k}={v!r}" for k, v in self._dp.items()

@@ -42,7 +42,6 @@ _AGG_FUNCS = {
 
 # Default color palettes
 _HEATMAP_CMAP = "Blues"  # Gviz: colorRampPalette(brewer.pal(9, "Blues"))
-_GRADIENT_COLORS = ("white", "#08306B")  # Gviz: brewer.pal(9, "Blues")[c(1,9)]
 
 
 class DataTrack(NumericTrack):

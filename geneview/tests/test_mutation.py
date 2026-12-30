@@ -18,6 +18,7 @@ from geneview.genometracks import (
     plot_tracks,
 )
 from geneview.plotstyle import PlotStyle, get_active_style, use_style
+import geneview.genometracks._mutation_utils as mutation_utils
 
 
 # ---------------------------------------------------------------------------
@@ -60,6 +61,55 @@ def _make_dense_snp_data():
 
 def _make_region():
     return GenomicInterval("chr1", 0, 1500)
+
+
+# ---------------------------------------------------------------------------
+# Shared mutation utility tests
+# ---------------------------------------------------------------------------
+
+class TestMutationUtilities:
+
+    @pytest.mark.parametrize("track_class", [LolliplotTrack, DandelionTrack])
+    def test_shared_validation_normalises_without_mutating_input(self, track_class):
+        source = pd.DataFrame({"START": ["10"], "SCORE": ["invalid"]})
+        track = track_class(source)
+        assert list(source.columns) == ["START", "SCORE"]
+        assert track.snp_data.loc[0, "start"] == 10
+        assert track.snp_data.loc[0, "end"] == 11
+        assert track.snp_data.loc[0, "score"] == 1
+        assert track.snp_data.loc[0, "chrom"] == "chr1"
+
+    def test_explicit_and_fixed_heights_skip_content_estimation(self):
+        def fail_if_called():
+            raise AssertionError("content estimator should not be called")
+
+        assert mutation_utils._resolve_track_height(
+            2.5, True, fail_if_called,
+        ) == 2.5
+        assert mutation_utils._resolve_track_height(
+            None, False, fail_if_called,
+        ) == 3.0
+        assert mutation_utils._resolve_track_height(
+            None, True, lambda: 2.4,
+        ) == pytest.approx(2.0)
+
+    def test_pie_data_accepts_strings_and_preserves_lists(self):
+        values, colors = mutation_utils._parse_pie_data(
+            "60,40", "#0080FF,#E69F00",
+        )
+        assert values == [60.0, 40.0]
+        assert colors == ["#0080FF", "#E69F00"]
+        original_values = [1, 2]
+        original_colors = ["red", "blue"]
+        values, colors = mutation_utils._parse_pie_data(
+            original_values, original_colors,
+        )
+        assert values is original_values
+        assert colors is original_colors
+
+    def test_region_padding_uses_two_percent_on_each_side(self):
+        region = mutation_utils._pad_region(GenomicInterval("chr1", 100, 1100))
+        assert region == GenomicInterval("chr1", 80, 1120)
 
 
 # ---------------------------------------------------------------------------

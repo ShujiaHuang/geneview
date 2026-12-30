@@ -14,7 +14,7 @@ from typing import Optional, Dict, Any, List, Union, Callable
 from ._base import Track, GenomicInterval
 from ._alignments_track import AlignmentsTrack
 from ._utils import match_chrom_format
-from ._io import open_alignment_file
+from ._io import _get_alignment_region, open_alignment_file
 
 
 def get_group_by_tag_fn(tag: str) -> Callable:
@@ -191,8 +191,7 @@ class GroupedAlignmentsTrack(Track):
             # the limits repeatedly and overplot every group in the same space.
             y_top = 1.0 - i * (group_height + gap)
             y_bottom = y_top - group_height
-            sub_ax = ax.inset_axes([0.0, y_bottom, 1.0, group_height],
-                                   transform=ax.transAxes)
+            sub_ax = ax.inset_axes([0.0, y_bottom, 1.0, group_height], transform=ax.transAxes)
             sub_track.draw(sub_ax, region)
             sub_ax.text(
                 0.005, 0.5, f" {label}",
@@ -203,15 +202,5 @@ class GroupedAlignmentsTrack(Track):
 
     def get_region(self) -> Optional[GenomicInterval]:
         """Return the region covered by the BAM file (from index)."""
-        try:
-            aln = open_alignment_file(self.filepath, reference=self.reference)
-            try:
-                refs = aln.references
-                lengths = aln.lengths
-            finally:
-                aln.close()
-            if refs:
-                return GenomicInterval(refs[0], 0, int(lengths[0]))
-        except Exception:
-            pass
-        return None
+        return _get_alignment_region(self.filepath, reference=self.reference,
+                                     opener=open_alignment_file)

@@ -143,15 +143,6 @@ class AnnotationTrack(StackedTrack):
         if col_line is not None:
             self.set_param("col_line", col_line)
 
-    def _get_feature_color(self, feature: Optional[str], idx: int, color_cycle) -> str:
-        """Get color for a feature, using feature_colors dict or cycling."""
-        if feature is not None and feature in self._feature_colors:
-            return self._feature_colors[feature]
-        if feature is not None and pd.notna(feature):
-            # Assign color from cycle for unknown features
-            return next(color_cycle)
-        return self.get_param("fill", "lightblue")
-
     def draw(self, ax, region: GenomicInterval) -> None:
         """Draw the annotation track.
 

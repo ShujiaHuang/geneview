@@ -19,9 +19,10 @@ from ._mutation_shapes import (
     draw_circle, draw_pie, draw_fan, draw_pin, draw_stem, draw_stem_bent,
     line_coupled_radius, _data_radius, resolve_style_visuals,
 )
-from ._lollipop_track import (
-    _validate_snp_data, _validate_features, _snp_val,
-    _label_inches, _LINE_PT,
+from ._mutation_utils import (
+    _LINE_PT, _get_mutation_region, _label_inches, _panel_label_fontsize,
+    _parse_pie_data, _render_mutation_track, _resolve_track_height, _snp_val,
+    _standalone_figure_height, _validate_features, _validate_snp_data,
 )
 
 
@@ -108,14 +109,11 @@ class DandelionTrack(Track):
         if type not in self.TYPES:
             raise ValueError(f"type must be one of {self.TYPES}, got '{type}'")
         snp_df = _validate_snp_data(snp_data)
-        if height is None:
-            if adaptive_height:
-                content_in = _estimate_dandelion_inches(snp_df, cex)
-                resolved_height = max(1.0, min(content_in / 1.2, 6.0))
-            else:
-                resolved_height = 3.0
-        else:
-            resolved_height = height
+        resolved_height = _resolve_track_height(
+            height,
+            adaptive_height,
+            lambda: _estimate_dandelion_inches(snp_df, cex),
+        )
         super().__init__(name=name, height=resolved_height,
                          display_params=display_params)
         self.snp_data = snp_df
@@ -133,18 +131,15 @@ class DandelionTrack(Track):
     def _figure_height_inches(self) -> float:
         """Content-aware figure height (inches) for standalone rendering."""
         content_in = _estimate_dandelion_inches(self.snp_data, self.cex)
-        return max(1.8, min(content_in + 0.6, 9.0))
+        return _standalone_figure_height(content_in)
 
     def _label_fontsize(self, ax, cex: float = None) -> float:
         """Panel-aware label fontsize (pt)."""
         if cex is None:
             cex = self.cex
-        base_pt = 5.0 * cex
-        fig = ax.figure
-        pos = ax.get_position()
-        h_inches = pos.height * fig.get_figheight()
-        max_pt = h_inches * 72.0 * 0.07
-        return min(base_pt, max(3.5, max_pt))
+        return _panel_label_fontsize(
+            ax, cex, base_size=5.0, min_size=3.5, max_fraction=0.07,
+        )
 
     # ------------------------------------------------------------------
     # Clustering
@@ -175,22 +170,7 @@ class DandelionTrack(Track):
 
     def get_region(self) -> Optional[GenomicInterval]:
         """Return the full genomic extent of the data + features."""
-        all_starts = []
-        all_ends = []
-        if len(self.snp_data) > 0:
-            all_starts.append(int(self.snp_data["start"].min()))
-            all_ends.append(int(self.snp_data["end"].max()))
-        if self.features is not None and len(self.features) > 0:
-            all_starts.append(int(self.features["start"].min()))
-            all_ends.append(int(self.features["end"].max()))
-        if not all_starts:
-            return None
-        chrom = str(self.snp_data["chrom"].iloc[0])
-        return GenomicInterval(
-            chrom=chrom,
-            start=min(all_starts),
-            end=max(all_ends),
-        )
+        return _get_mutation_region(self.snp_data, self.features)
 
     def draw(self, ax, region: GenomicInterval) -> None:
         """Render the dandelion track onto the given Axes.
@@ -400,10 +380,7 @@ class DandelionTrack(Track):
         elif self.type == "pie":
             pie_vals = snp.get("pie_values", [1, 1]) if "pie_values" in snp.index else [1, 1]
             pie_cols = snp.get("pie_colors", ["#0080FF", "#E69F00"]) if "pie_colors" in snp.index else ["#0080FF", "#E69F00"]
-            if isinstance(pie_vals, str):
-                pie_vals = [float(v) for v in pie_vals.split(",")]
-            if isinstance(pie_cols, str):
-                pie_cols = pie_cols.split(",")
+            pie_vals, pie_cols = _parse_pie_data(pie_vals, pie_cols)
             draw_pie(ax, x, y, radius_axes, pie_vals, pie_cols)
         elif self.type == "pin":
             draw_pin(
@@ -475,45 +452,12 @@ def dandelion_plot(
         snp_data, features=features, type=type, **kwargs,
     )
 
-    from ..plotstyle import resolve_style as _resolve_style
-    resolved_style = _resolve_style(style) if style is not None else None
-
-    if ax is not None:
-        if region is None:
-            region = track.get_region()
-            if region is None:
-                raise ValueError("Cannot determine region from data.")
-            span = region.end - region.start
-            region = GenomicInterval(
-                region.chrom,
-                max(0, region.start - int(span * 0.02)),
-                region.end + int(span * 0.02),
-            )
-        from ..plotstyle import use_style as _use_style
-        from ._track_plot import _temporary_track_state
-        with _use_style(resolved_style), _temporary_track_state([track]):
-            ax.set_xlim(region.start, region.end)
-            track.draw(ax, region)
-        return ax
-
-    from ._track_plot import plot_tracks
-
-    if region is None:
-        region = track.get_region()
-        if region is not None:
-            span = region.end - region.start
-            region = GenomicInterval(
-                region.chrom,
-                max(0, region.start - int(span * 0.02)),
-                region.end + int(span * 0.02),
-            )
-
-    axes = plot_tracks(
-        [track],
+    return _render_mutation_track(
+        track,
         region=region,
-        figsize=figsize or (12, track._figure_height_inches()),
+        figsize=figsize,
         title=title,
         show_title=show_title,
-        style=resolved_style,
+        style=style,
+        ax=ax,
     )
-    return axes[0] if isinstance(axes, list) else axes

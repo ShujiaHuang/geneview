@@ -12,7 +12,7 @@ Per-SNP columns supported (all optional):
     ``shape``, ``stack_factor``.
 """
 
-from typing import Optional, Dict, Any, List, Tuple, Union
+from typing import Optional, Dict, Any, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -25,69 +25,17 @@ from ._mutation_shapes import (
     draw_stem_zbend, draw_shape, draw_node_label,
     line_coupled_radius, _data_radius, resolve_style_visuals,
 )
+from ._mutation_utils import (
+    _LINE_PT, _get_mutation_region, _label_inches, _panel_label_fontsize,
+    _parse_pie_data, _render_mutation_track, _resolve_track_height, _snp_val,
+    _standalone_figure_height, _validate_features, _validate_snp_data,
+)
 
-
-# ---------------------------------------------------------------------------
-# Default colour palette for variant shapes
-# ---------------------------------------------------------------------------
-_DEFAULT_SNP_COLORS = [
-    "#0080FF", "#E69F00", "#009E73", "#D55E00",
-    "#CC79A7", "#56B4E9", "#F0E442",
-]
 
 SHAPE_NAMES = (
     "circle", "square", "diamond",
     "triangle_point_up", "triangle_point_down",
 )
-
-
-def _validate_snp_data(df: pd.DataFrame) -> pd.DataFrame:
-    """Normalise and validate a variant DataFrame."""
-    df = df.copy()
-    df.columns = [c.lower() for c in df.columns]
-    required = {"start"}
-    missing = required - set(df.columns)
-    if missing:
-        raise ValueError(f"snp_data missing required columns: {missing}")
-    if "chrom" not in df.columns:
-        df["chrom"] = "chr1"
-    df["start"] = df["start"].astype(int)
-    if "end" not in df.columns:
-        df["end"] = df["start"] + 1
-    else:
-        df["end"] = df["end"].astype(int)
-    if "score" not in df.columns:
-        df["score"] = 1
-    df["score"] = pd.to_numeric(df["score"], errors="coerce").fillna(1)
-    return df
-
-
-def _validate_features(df: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
-    if df is None:
-        return None
-    df = df.copy()
-    df.columns = [c.lower() for c in df.columns]
-    required = {"start", "end"}
-    missing = required - set(df.columns)
-    if missing:
-        raise ValueError(f"features missing required columns: {missing}")
-    if "chrom" not in df.columns:
-        df["chrom"] = "chr1"
-    df["start"] = df["start"].astype(int)
-    df["end"] = df["end"].astype(int)
-    return df
-
-
-def _snp_val(snp, col: str, default):
-    """Safely read an optional per-row value with NaN fallback."""
-    if col not in snp.index:
-        return default
-    val = snp[col]
-    if isinstance(val, float) and np.isnan(val):
-        return default
-    if isinstance(val, str) and val.strip() == "":
-        return default
-    return val
 
 
 def _is_list_val(val) -> bool:
@@ -153,25 +101,6 @@ def _spread_x_positions(positions, min_gap: float, lo: float, hi: float):
     result = np.empty_like(out)
     result[order] = out
     return result
-
-
-# Physical size of one text line (inches) for a given ``cex`` — mirrors
-# trackViewer's LINE-based sizing and matches ``line_coupled_radius``.
-_LINE_PT = 11.0
-
-
-def _label_inches(snp_df: pd.DataFrame, cex: float) -> float:
-    """Vertical room (inches) needed by the longest 90°-rotated label."""
-    labels: List[str] = []
-    for col in ("label", "name"):
-        if col in snp_df.columns:
-            vals = [str(v) for v in snp_df[col].dropna() if str(v).strip()]
-            if vals:
-                labels = vals
-                break
-    max_chars = max((len(s) for s in labels), default=0)
-    # Rotated text: its length becomes vertical extent (~0.6 em per char).
-    return max_chars * (6.0 * cex) * 0.6 / 72.0
 
 
 def _estimate_lolliplot_inches(snp_df: pd.DataFrame, plot_type: str,
@@ -315,17 +244,13 @@ class LolliplotTrack(Track):
         snp_df = _validate_snp_data(snp_data)
         # Resolve a content-aware relative height before initialising the base
         # Track (which stores ``height`` for the plot_tracks layout).
-        if height is None:
-            if adaptive_height:
-                content_in = _estimate_lolliplot_inches(
-                    snp_df, type, cex, lollipop_style_switch_limit)
-                resolved_height = max(1.0, min(content_in / 1.2, 6.0))
-            else:
-                resolved_height = 3.0
-        else:
-            resolved_height = height
-        super().__init__(name=name, height=resolved_height,
-                         display_params=display_params)
+        resolved_height = _resolve_track_height(
+            height,
+            adaptive_height,
+            lambda: _estimate_lolliplot_inches(
+                snp_df, type, cex, lollipop_style_switch_limit),
+        )
+        super().__init__(name=name, height=resolved_height, display_params=display_params)
         self.snp_data = snp_df
         self.features = _validate_features(features)
         self.type = type
@@ -365,20 +290,15 @@ class LolliplotTrack(Track):
         content_in = _estimate_lolliplot_inches(
             self.snp_data, self.type, self.cex,
             self.lollipop_style_switch_limit)
-        # Add room for x-axis ticks and figure margins.
-        return max(1.8, min(content_in + 0.6, 9.0))
+        return _standalone_figure_height(content_in)
 
     def _label_fontsize(self, ax, cex: Optional[float] = None) -> float:
         """Panel-aware label fontsize (pt) — avoids overwhelming small panels."""
         if cex is None:
             cex = self.cex
-        base_pt = 6.0 * cex
-        # Cap at ~60% of physical panel height to prevent giant labels
-        fig = ax.figure
-        pos = ax.get_position()
-        h_inches = pos.height * fig.get_figheight()
-        max_pt = h_inches * 72.0 * 0.08  # labels shouldn't exceed 8% of panel
-        return min(base_pt, max(4.0, max_pt))
+        return _panel_label_fontsize(
+            ax, cex, base_size=6.0, min_size=4.0, max_fraction=0.08,
+        )
 
     # ------------------------------------------------------------------
     # Track interface
@@ -386,22 +306,7 @@ class LolliplotTrack(Track):
 
     def get_region(self) -> Optional[GenomicInterval]:
         """Return the full genomic extent of the data + features."""
-        all_starts = []
-        all_ends = []
-        if len(self.snp_data) > 0:
-            all_starts.append(int(self.snp_data["start"].min()))
-            all_ends.append(int(self.snp_data["end"].max()))
-        if self.features is not None and len(self.features) > 0:
-            all_starts.append(int(self.features["start"].min()))
-            all_ends.append(int(self.features["end"].max()))
-        if not all_starts:
-            return None
-        chrom = str(self.snp_data["chrom"].iloc[0])
-        return GenomicInterval(
-            chrom=chrom,
-            start=min(all_starts),
-            end=max(all_ends),
-        )
+        return _get_mutation_region(self.snp_data, self.features)
 
     def draw(self, ax, region: GenomicInterval) -> None:
         """Render the lollipop track onto the given Axes."""
@@ -857,10 +762,7 @@ class LolliplotTrack(Track):
         elif self.type == "pie":
             pie_vals = _snp_val(snp, "pie_values", [1, 1])
             pie_cols = _snp_val(snp, "pie_colors", ["#0080FF", "#E69F00"])
-            if isinstance(pie_vals, str):
-                pie_vals = [float(v) for v in pie_vals.split(",")]
-            if isinstance(pie_cols, str):
-                pie_cols = pie_cols.split(",")
+            pie_vals, pie_cols = _parse_pie_data(pie_vals, pie_cols)
             draw_pie(ax, x, shape_y, radius_axes, pie_vals, pie_cols,
                      edgecolor=border, linewidth=self._vis["border_lw"])
         elif self.type == "pin":
@@ -942,12 +844,8 @@ class LolliplotTrack(Track):
                 cy = stem_base + (si + 0.5) * 2 * ry_pie
                 pie_vals = _snp_val(snp, "pie_values", [1, 1])
                 pie_cols = _snp_val(snp, "pie_colors", ["#0080FF", "#E69F00"])
-                if isinstance(pie_vals, str):
-                    pie_vals = [float(v) for v in pie_vals.split(",")]
-                if isinstance(pie_cols, str):
-                    pie_cols = pie_cols.split(",")
-                draw_pie(ax, x, cy, pie_r, pie_vals, pie_cols,
-                         linewidth=self._vis["border_lw"])
+                pie_vals, pie_cols = _parse_pie_data(pie_vals, pie_cols)
+                draw_pie(ax, x, cy, pie_r, pie_vals, pie_cols, linewidth=self._vis["border_lw"])
 
                 # Label
                 label = _snp_val(snp, "label", _snp_val(snp, "name", ""))
@@ -1103,52 +1001,15 @@ def lolliplot(
     matplotlib.axes.Axes or list of Axes
     """
     track = LolliplotTrack(
-        snp_data, features=features, type=type, legend=legend, **kwargs,
+        snp_data, features=features, type=type, legend=legend, **kwargs
     )
 
-    from ..plotstyle import resolve_style as _resolve_style
-    resolved_style = _resolve_style(style) if style is not None else None
-
-    # Draw into an existing axes (fully standalone)
-    if ax is not None:
-        if region is None:
-            region = track.get_region()
-            if region is None:
-                raise ValueError("Cannot determine region from data.")
-            span = region.end - region.start
-            region = GenomicInterval(
-                region.chrom,
-                max(0, region.start - int(span * 0.02)),
-                region.end + int(span * 0.02),
-            )
-
-        from ..plotstyle import use_style as _use_style
-        from ._track_plot import _temporary_track_state
-        with _use_style(resolved_style), _temporary_track_state([track]):
-            ax.set_xlim(region.start, region.end)
-            track.draw(ax, region)
-
-        return ax
-
-    # Use plot_tracks for a polished layout
-    from ._track_plot import plot_tracks
-
-    if region is None:
-        region = track.get_region()
-        if region is not None:
-            span = region.end - region.start
-            region = GenomicInterval(
-                region.chrom,
-                max(0, region.start - int(span * 0.02)),
-                region.end + int(span * 0.02),
-            )
-
-    axes = plot_tracks(
-        [track],
+    return _render_mutation_track(
+        track,
         region=region,
-        figsize=figsize or (12, track._figure_height_inches()),
+        figsize=figsize,
         title=title,
         show_title=show_title,
-        style=resolved_style,
+        style=style,
+        ax=ax,
     )
-    return axes[0] if isinstance(axes, list) else axes

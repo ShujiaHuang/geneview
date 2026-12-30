@@ -5,7 +5,19 @@ Provides chromosome-name normalisation and BAM-file introspection helpers
 ported from the ``genomeview`` library.
 """
 
+import importlib
 from typing import Iterable, Optional
+
+
+def _require_package(package_name: str, requirement: str):
+    """Import an optional dependency or raise the established usage error."""
+    try:
+        return importlib.import_module(package_name)
+    except ImportError:
+        raise ImportError(
+            f"The '{package_name}' package is required {requirement}. "
+            f"Install it with: pip install {package_name}"
+        )
 
 
 def match_chrom_format(chrom: str, keys: Iterable[str]) -> str:

@@ -13,7 +13,7 @@ from typing import Optional, Callable, Dict, Any, List
 import matplotlib.patches as mpatches
 
 from ._base import Track, GenomicInterval
-from ._utils import match_chrom_format
+from ._utils import _require_package, match_chrom_format
 
 
 # Default nucleotide colors for variant alt alleles
@@ -115,14 +115,7 @@ class VCFTrack(Track):
 
     def _import_pysam(self):
         """Import pysam or raise a clear error."""
-        try:
-            import pysam
-            return pysam
-        except ImportError:
-            raise ImportError(
-                "The 'pysam' package is required for VCFTrack. "
-                "Install it with: pip install pysam"
-            )
+        return _require_package("pysam", "for VCFTrack")
 
     def _fetch_variants(self, region: GenomicInterval):
         """Fetch variants overlapping the region.

@@ -20,7 +20,7 @@ import pandas as pd
 import numpy as np
 
 from ._base import GenomicInterval
-from ._utils import match_chrom_format, reverse_comp
+from ._utils import _require_package, match_chrom_format, reverse_comp
 
 
 # Standard BED column names
@@ -213,13 +213,7 @@ def read_bigwig(
     pd.DataFrame
         DataFrame with columns: chrom, start, end, value.
     """
-    try:
-        import pyBigWig
-    except ImportError:
-        raise ImportError(
-            "The 'pyBigWig' package is required to read BigWig files. "
-            "Install it with: pip install pyBigWig"
-        )
+    pyBigWig = _require_package("pyBigWig", "to read BigWig files")
 
     bw = pyBigWig.open(filepath)
     try:
@@ -283,11 +277,7 @@ def read_bigbed(
     >>> region = GenomicInterval("chr7", 26_000_000, 27_000_000)
     >>> df = read_bigbed("features.bb", region=region)  # doctest: +SKIP
     """
-    try:
-        import pyBigWig
-    except ImportError:
-        raise ImportError("The 'pyBigWig' package is required to read BigBed files. "
-                          "Install it with: pip install pyBigWig")
+    pyBigWig = _require_package("pyBigWig", "to read BigBed files")
 
     bb = pyBigWig.open(filepath)
     if not bb.isBigBed():
@@ -370,11 +360,7 @@ def open_alignment_file(
     -------
     pysam.AlignmentFile
     """
-    try:
-        import pysam
-    except ImportError:
-        raise ImportError("The 'pysam' package is required to read BAM/CRAM files. "
-                          "Install it with: pip install pysam")
+    pysam = _require_package("pysam", "to read BAM/CRAM files")
 
     if mode is None:
         mode = "rc" if str(filepath).lower().endswith(".cram") else "rb"
@@ -384,6 +370,32 @@ def open_alignment_file(
         open_kwargs["reference_filename"] = reference
 
     return pysam.AlignmentFile(filepath, mode, **open_kwargs)
+
+
+def _get_alignment_region(
+    filepath: str,
+    reference: Optional[str] = None,
+    opener=None,
+) -> Optional[GenomicInterval]:
+    """Return the first reference sequence's full span, or ``None`` on failure."""
+    if opener is None:
+        opener = open_alignment_file
+
+    try:
+        aln = opener(filepath, reference=reference)
+        try:
+            refs = aln.references
+            lengths = aln.lengths
+        finally:
+            aln.close()
+
+        if refs:
+            return GenomicInterval(refs[0], 0, int(lengths[0]))
+
+    except Exception:
+        pass
+
+    return None
 
 
 def read_bam_coverage(
@@ -640,11 +652,7 @@ def read_fasta(
     str
         Nucleotide sequence string (uppercase ACGTN).
     """
-    try:
-        import pysam
-    except ImportError:
-        raise ImportError("The 'pysam' package is required to read FASTA files. "
-                          "Install it with: pip install pysam")
+    pysam = _require_package("pysam", "to read FASTA files")
 
     fa = pysam.FastaFile(filepath)
     try:
@@ -679,13 +687,7 @@ def read_2bit(
     str
         Nucleotide sequence string (uppercase ACGTN).
     """
-    try:
-        import py2bit
-    except ImportError:
-        raise ImportError(
-            "The 'py2bit' package is required to read 2bit files. "
-            "Install it with: pip install py2bit"
-        )
+    py2bit = _require_package("py2bit", "to read 2bit files")
 
     tb = py2bit.open(filepath)
     try:
@@ -819,13 +821,7 @@ class FastaGenomeSource(GenomeSource):
     def fasta(self):
         """Lazily opened ``pysam.FastaFile`` handle."""
         if self._fasta is None:
-            try:
-                import pysam
-            except ImportError:
-                raise ImportError(
-                    "The 'pysam' package is required for FastaGenomeSource. "
-                    "Install it with: pip install pysam"
-                )
+            pysam = _require_package("pysam", "for FastaGenomeSource")
             self._fasta = pysam.FastaFile(self.path)
         return self._fasta
 
