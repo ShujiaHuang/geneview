@@ -34,7 +34,6 @@ colors follow the active ``--style`` palette::
 Author: Shujia Huang
 """
 import os
-import sys
 
 from .utils import add_common_figure_args, add_style_arg, create_figure, save_figure, resolve_output_path
 
@@ -135,8 +134,6 @@ def run(args):
 
     # --- Read data ---
     datasets = {}
-    names = args.names if args.names else []
-
     for i, filepath in enumerate(args.input_files):
         dataset = _read_set_from_file(filepath)
         if args.names and i < len(args.names):

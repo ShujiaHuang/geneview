@@ -6,7 +6,7 @@ plus the follow-up step of enforcing the active :class:`~geneview.plotstyle.Plot
 spine rules on the resulting axes.
 
 The single public entry point is :func:`get_or_create_axes`.  It is consumed
-directly by the :func:`geneview._core.decorators.styled_plot` decorator, and
+directly by the :func:`geneview.core.decorators.styled_plot` decorator, and
 may also be called by hand from any plotting function that needs finer control
 (for example a function that draws several sub-axes).
 

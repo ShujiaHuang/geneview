@@ -24,6 +24,8 @@ from geneview.genometracks._base import (
     RangeTrack,
     StackedTrack,
     NumericTrack,
+    _format_genomic_position,
+    _genomic_position_formatter,
 )
 from geneview.genometracks._stacking import (
     compute_stacking,
@@ -100,6 +102,23 @@ class TestGenomicInterval:
         gi = GenomicInterval("chr1", 100, 200)
         assert "chr1" in repr(gi)
         assert "100" in repr(gi)
+
+
+class TestGenomicPositionFormatting:
+
+    @pytest.mark.parametrize("value, span, expected", [
+        (1_500_000_000, 2_000_000_000, "1.5Gb"),
+        (1_500_000, 2_000_000, "1.5Mb"),
+        (1_500, 2_000, "1.5kb"),
+        (500, 999, "500bp"),
+    ])
+    def test_formatter_delegates_to_single_value_format(self, value, span, expected):
+        formatter = _genomic_position_formatter(span)
+        assert formatter(value, 0) == expected
+        assert _format_genomic_position(value, span) == expected
+
+    def test_explicit_exponent_remains_supported(self):
+        assert _format_genomic_position(1_500, 999, exponent=3) == "1.5kb"
 
 
 # =============================================================================

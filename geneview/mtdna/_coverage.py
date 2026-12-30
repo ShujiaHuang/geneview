@@ -10,10 +10,9 @@ Author: Shujia Huang
 """
 import numpy as np
 
-from .._core.decorators import styled_plot
+from ..core.decorators import styled_plot
 from ._reference import MT_LENGTH
-from ._utils import resolve_feature_colors
-from ._heteroplasmy import _sample_palette, _draw_gene_band
+from ._utils import _draw_gene_band, _sample_palette, resolve_feature_colors
 
 __all__ = ["mito_coverage_plot", "mito_copynumber_plot"]
 

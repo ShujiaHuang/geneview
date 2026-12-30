@@ -18,7 +18,7 @@ from math import acos, sqrt, pi
 import numpy as np
 from matplotlib.patches import Circle
 
-from ._venn import less_transparent_color, draw_text
+from ._venn_common import less_transparent_color, draw_text
 
 
 def _clip(v):

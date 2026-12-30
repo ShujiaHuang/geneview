@@ -533,19 +533,12 @@ def _genomic_position_formatter(span: int):
     from matplotlib.ticker import FuncFormatter
 
     def _fmt(x, _pos):
-        if span >= 1e9:
-            return f"{x / 1e9:.1f}Gb"
-        elif span >= 1e6:
-            return f"{x / 1e6:.1f}Mb"
-        elif span >= 1e3:
-            return f"{x / 1e3:.1f}kb"
-        else:
-            return f"{int(x)}bp"
+        return _format_genomic_position(x, span)
+
     return FuncFormatter(_fmt)
 
 
-def _format_genomic_position(value: float, span: int,
-                              exponent: Optional[int] = None) -> str:
+def _format_genomic_position(value: float, span: int, exponent: Optional[int] = None) -> str:
     """Format a single genomic position value.
 
     Parameters

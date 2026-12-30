@@ -7,12 +7,12 @@ Thanks to the code from tctianchi and LankyCyril: https://github.com/tctianchi/p
 """
 import warnings
 
-from matplotlib.colors import to_rgba
 from matplotlib.patches import Ellipse, Polygon
 
 from ..palette import generate_colors_palette
 from ..plotstyle import get_active_style
-from .._core import styled_plot, get_or_create_axes
+from ..core import styled_plot, get_or_create_axes
+from ._venn_common import less_transparent_color, draw_text
 
 __all__ = ["venn", "generate_petal_labels"]
 
@@ -165,12 +165,8 @@ def _resolve_palette(palette, n_sets, alpha):
     return [list(_DEFAULT_VENN_COLORS[i]) for i in range(n_sets)]
 
 
-def _generate_petal_sizes(datasets):
-    """Numeric counterpart of :func:`generate_petal_labels`.
-
-    Returns a ``{logic: int}`` mapping of the element count in each petal,
-    used by the area-proportional backend to size and place the circles.
-    """
+def _generate_petal_counts(datasets):
+    """Return petal counts and union size from one intersection pass."""
     datasets = list(datasets)
     n_sets = len(datasets)
     dataset_union = set.union(*datasets)
@@ -183,13 +179,24 @@ def _generate_petal_sizes(datasets):
                 set.union(set(), *excluded_sets)
         )
         sizes[logic] = len(petal_set)
-    return sizes
+    return sizes, len(dataset_union)
 
 
-def less_transparent_color(color, alpha_factor=2):
-    """Bump up color's alpha"""
-    new_alpha = (1 + to_rgba(color)[3]) / alpha_factor
-    return to_rgba(color, alpha=new_alpha)
+def _generate_petal_sizes(datasets):
+    """Return the ``{logic: int}`` mapping used by proportional layouts."""
+    return _generate_petal_counts(datasets)[0]
+
+
+def _format_petal_labels(sizes, universe_size, fmt):
+    """Format precomputed petal counts without repeating set intersections."""
+    return {
+        logic: fmt.format(
+            logic=logic,
+            size=size,
+            percentage=(100 * size / max(universe_size, 1)),
+        )
+        for logic, size in sizes.items()
+    }
 
 
 def draw_ellipse(ax, x, y, w, h, a, color):
@@ -221,18 +228,6 @@ def draw_triangle(ax, x1, y1, x2, y2, x3, y3, _dim, _angle, color):
     return
 
 
-def draw_text(ax, x, y, text, color="black", fontsize=14, ha="center", va="center"):
-    """Wrapper for drawing text"""
-    ax.text(
-        x, y, text,
-        fontsize=fontsize,
-        color=color,
-        horizontalalignment=ha,
-        verticalalignment=va,
-    )
-    return
-
-
 def _generate_logics(n_sets):
     """Generate intersection identifiers in binary (0010 etc)"""
     for i in range(1, 2 ** n_sets):
@@ -246,22 +241,8 @@ def generate_petal_labels(datasets, fmt="{size}"):
     if n_sets < 2 or n_sets > 6:
         raise ValueError("Number of sets must be between 2 and 6.")
 
-    dataset_union = set.union(*datasets)
-    universe_size = len(dataset_union)
-    petal_labels = {}
-    for logic in _generate_logics(n_sets):
-        included_sets = [datasets[i] for i in range(n_sets) if logic[i] == "1"]
-        excluded_sets = [datasets[i] for i in range(n_sets) if logic[i] == "0"]
-        petal_set = (
-                (dataset_union & set.intersection(*included_sets)) -
-                set.union(set(), *excluded_sets)
-        )
-        petal_labels[logic] = fmt.format(
-            logic=logic,
-            size=len(petal_set),
-            percentage=(100 * len(petal_set) / max(universe_size, 1))
-        )
-    return petal_labels
+    sizes, universe_size = _generate_petal_counts(datasets)
+    return _format_petal_labels(sizes, universe_size, fmt)
 
 
 def _init_axes(ax):
@@ -647,20 +628,20 @@ def venn(data, names=None, fmt="{size}", palette=None, alpha=0.4, fontsize=14,
         n_sets = len(datasets)
         if n_sets in (2, 3):
             resolved_names = list(data.keys()) if names is None else names
+            sizes, universe_size = _generate_petal_counts(datasets)
             return _venn_proportional_plot(
-                sizes=_generate_petal_sizes(datasets),
-                labels=generate_petal_labels(datasets, fmt=fmt),
+                sizes=sizes,
+                labels=_format_petal_labels(sizes, universe_size, fmt),
                 names=resolved_names,
                 palette=palette, alpha=alpha, fontsize=fontsize,
                 legend_use_petal_color=legend_use_petal_color,
                 legend_loc=legend_loc, style=style, ax=ax)
-        warnings.warn(
-            "`proportional=True` supports only 2 or 3 sets; "
-            "falling back to the schematic layout.", stacklevel=2)
+
+        warnings.warn("`proportional=True` supports only 2 or 3 sets; "
+                      "falling back to the schematic layout.", stacklevel=2)
     elif proportional:
-        warnings.warn(
-            "`proportional=True` requires a dict of raw sets; "
-            "falling back to the schematic layout.", stacklevel=2)
+        warnings.warn("`proportional=True` requires a dict of raw sets; "
+                      "falling back to the schematic layout.", stacklevel=2)
 
     if is_already_venn_dataset(data, names):
         if names is None:
@@ -674,7 +655,9 @@ def venn(data, names=None, fmt="{size}", palette=None, alpha=0.4, fontsize=14,
                      alpha=alpha,
                      fontsize=fontsize,
                      legend_use_petal_color=legend_use_petal_color,
-                     legend_loc=legend_loc, style=style, ax=ax)
+                     legend_loc=legend_loc,
+                     style=style,
+                     ax=ax)
 
     elif not is_valid_dataset_dict(data):
         raise TypeError("Only dictionaries of sets are understood")

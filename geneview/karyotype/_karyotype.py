@@ -9,7 +9,7 @@ from matplotlib.patches import Rectangle
 
 from ..palette import get_cytoband_color
 from ..utils import read_cytoband
-from .._core import styled_plot
+from ..core import styled_plot
 
 
 def _chrom_sort_key(chrom):

@@ -14,6 +14,7 @@
     - [Manhattan Plot](#manhattan-plot)
     - [Q-Q Plot](#q-q-plot)
     - [Q-Q Normal Plot](#q-q-normal-plot)
+    - [LocusZoom-style Regional Association Plot](#locuszoom-style-regional-association-plot)
   - [Venn Diagrams](#venn-diagrams)
   - [Forest Plots](#forest-plots)
   - [Population Structure (ADMIXTURE)](#population-structure-admixture)
@@ -47,6 +48,7 @@
   - [Saving Figures](#saving-figures)
   - [API Reference](#api-reference)
     - [Top-level Functions](#top-level-functions)
+    - [Core plotting primitives](#core-plotting-primitives)
     - [Track Classes](#track-classes)
     - [File I/O](#file-io)
   - [Examples](#examples)
@@ -85,7 +87,7 @@ gv.qqplot(df["P"])
 
 ## GWAS Plots
 
-geneview provides two core plots for genome-wide association studies: the **Manhattan plot** and the **Q-Q plot**.
+geneview provides **Manhattan**, **Q-Q**, and **LocusZoom-style regional association plots** for genome-wide association studies.
 
 ### Manhattan Plot
 
@@ -148,6 +150,65 @@ gv.qqnorm(data_array)
 ```
 
 Plots sample quantiles against theoretical normal quantiles.
+
+### LocusZoom-style Regional Association Plot
+
+Use `locuszoomplot()` to display regional association P-values above an optional
+gene-model panel. The lead variant is drawn as a purple diamond by default, and
+other variants can be colored by their linkage-disequilibrium r² with that lead.
+
+```python
+import geneview as gv
+
+# regional_results: #CHROM, POS, P, ID, and pairwise LD in R2
+# gene_models: 0-based, half-open chrom/start/end plus optional CDS/UTR fields
+axes = gv.locuszoomplot(
+    regional_results,
+    ld="R2",
+    region=gv.GenomicInterval("chr10", 114_550_451, 115_067_678),
+    genes=gene_models,
+    style="nature",
+    gene_track_kws={
+        "display_params": {
+            "gene_body_scale": 0.35,
+            "height_utr": 0.55,
+        },
+    },
+)
+axes[0].figure.savefig("locuszoom.png", dpi=300, bbox_inches="tight")
+```
+
+The function returns a list whose first item is the association Axes; when
+`genes` is supplied, the second item is the synchronized gene-model Axes.
+`gene_track_kws["display_params"]` is merged with the default below-gene labels
+and footprint-aware stacking rather than replacing them.
+
+| Parameter | Description |
+|-----------|-------------|
+| `data` | Regional association DataFrame; defaults to `#CHROM`, `POS`, `P`, and optional `ID` columns |
+| `chrom`, `pos`, `pv`, `snp` | Override input column names; set `snp=None` to use chromosome:position labels |
+| `ld` | Optional column of pairwise r² values with the selected lead variant; values must be in `[0, 1]`, missing values are grey |
+| `region` | Optional `GenomicInterval` or `(chrom, start, end)` using 0-based, half-open coordinates |
+| `lead_snp` | Lead identifier; by default the first minimum-P variant in the displayed region |
+| `genes` | Optional gene-model DataFrame or annotation path passed to `GeneRegionTrack` |
+| `gene_track_kws` | Gene-track constructor arguments, including nested `display_params` for body sizing and styling |
+| `ax`, `gene_ax` | Optional external axes; with genes provide both on one figure or neither |
+| `figsize`, `height_ratios`, `hspace` | Layout controls when the function creates the figure |
+| `style` | Registered journal style applied to both panels without changing global state |
+
+Association `POS` values are 1-based. A 1-based position is inside the region
+when `start < POS <= end`; gene-model `start`/`end` values are 0-based and
+half-open. A P-value of zero is clipped to the smallest positive float before
+the log transform. LD must be calculated separately with an appropriate
+reference panel: geneview never infers it from physical distance.
+
+`gene_body_scale` is a finite positive vertical scale shared by UCSC, flybase,
+tssarrow, and exonarrows gene styles. It leaves genomic widths, row centres,
+labels, and panel geometry unchanged. `height_utr` independently sets UTR height
+relative to CDS; `None` preserves the style default (0.5 for UCSC, 1.0 otherwise).
+
+See the [complete example](../examples/scripts/locuszoom.py) and
+[generated figure](../examples/figures/locuszoom.png).
 
 ---
 
@@ -385,23 +446,30 @@ from geneview.genometracks import (
 | `HighlightTrack` | Cross-track highlight regions |
 | `OverlayTrack` | Overlay multiple tracks on the same panel |
 
-**Gene-body readability (UCSC style).** Tiny exons are widened to
+**Gene-body sizing and readability.** In UCSC style, tiny exons are widened to
 `min_exon_fraction` of the view (default 0.006; set 0 for exact widths) so
 they stay visible at wide zooms, and genes with no room for intron
-chevrons get their downstream exon box tapered into an arrow. For dense
-loci, opt into `footprint_stacking=True` (stack by rendered footprint
-including label width) and `label_position="below"` (labels centered under
-the gene span with collision nudging and leader lines):
+chevrons get their downstream exon box tapered into an arrow. All four gene
+styles support `gene_body_scale` for vertical body sizing and `height_utr`
+for UTR/CDS height control. For dense loci, opt into
+`footprint_stacking=True` (stack by rendered footprint including label width)
+and `label_position="below"` (labels centered under the gene span with
+collision nudging and leader lines):
 
 ```python
 grtrack = GeneRegionTrack(
     gene_data,
-    display_params={"footprint_stacking": True, "label_position": "below"},
+    display_params={
+        "gene_body_scale": 0.35,
+        "height_utr": 0.55,
+        "footprint_stacking": True,
+        "label_position": "below",
+    },
 )
 ```
 
-See the [Gene-Body Readability](genome_tracks_guide.md#gene-body-readability)
-section of the genome tracks guide for details.
+See [Gene-Body Sizing and Readability](genome_tracks_guide.md#gene-body-sizing-and-readability)
+in the genome tracks guide for details.
 
 ### Quick Example
 
@@ -890,6 +958,7 @@ fig.savefig("tracks.png", dpi=300, bbox_inches="tight")
 | `manhattanplot()` | `geneview.gwas` | Manhattan plot for GWAS |
 | `qqplot()` | `geneview.gwas` | Q-Q plot for P-values |
 | `qqnorm()` | `geneview.gwas` | Q-Q normal plot |
+| `locuszoomplot()` | `geneview.gwas` | LocusZoom-style regional association plot with optional gene models |
 | `venn()` | `geneview.baseplot` | Venn diagram (2-6 sets) |
 | `forestplot()` | `geneview.baseplot` | Effect estimates with confidence intervals |
 | `admixtureplot()` | `geneview.popgene` | ADMIXTURE bar plot |
@@ -900,6 +969,19 @@ fig.savefig("tracks.png", dpi=300, bbox_inches="tight")
 | `list_styles()` | `geneview.plotstyle` | List all registered styles |
 | `get_style()` | `geneview.plotstyle` | Retrieve a PlotStyle by name |
 | `register_style()` | `geneview.plotstyle` | Register a custom PlotStyle |
+
+### Core plotting primitives
+
+The public `geneview.core` package provides reusable building blocks for custom single-Axes plotting functions and extensions:
+
+| Function | Description |
+|----------|-------------|
+| `styled_plot()` | Decorator for shared style, canvas, spine, and figure-cleanup lifecycle management |
+| `get_or_create_axes()` | Reuse an existing Axes or create one with style-aware defaults |
+| `color_cycle()` | Build an infinite colour iterator from a colour string, list, or tuple |
+| `resolve_colors()` | Resolve a colormap, colour list, or Colormap into a concrete colour list |
+
+For decorator parameters, canvas behaviour, colour-resolution semantics, and usage examples, see the [Base Plotting Engine Developer Guide](base_plotting_engine_guide.md).
 
 ### Track Classes
 
@@ -938,6 +1020,7 @@ Full example scripts are available in the [`examples/scripts/`](../examples/scri
 |--------|-------------|
 | `manhattan.py` | Manhattan plot |
 | `qq.py` | Q-Q plot |
+| `locuszoom.py` | LocusZoom-style regional association plot with LD colors and adjustable gene bodies |
 | `venn.py` | Venn diagrams (2-6 sets) |
 | `admixture.py` | ADMIXTURE plot |
 | `plotstyle.py` | Plot styles (Nature, Science, Cell) |

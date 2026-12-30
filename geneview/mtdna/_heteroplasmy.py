@@ -13,42 +13,14 @@ Author: Shujia Huang
 """
 import numpy as np
 
-from .._core.decorators import styled_plot
-from ..plotstyle import get_active_style
-from ._reference import MT_LENGTH, MT_FEATURE_LABELS, get_mt_genes
-from ._utils import resolve_feature_colors, coerce_variant_frame
+from ..core.decorators import styled_plot
+from ._reference import MT_LENGTH, MT_FEATURE_LABELS
+from ._utils import (
+    _STATUS_COLORS, _VARTYPE_COLORS, _draw_gene_band, _sample_palette,
+    coerce_variant_frame, resolve_categorical_colors, resolve_feature_colors,
+)
 
 __all__ = ["heteroplasmy_scatter", "heteroplasmy_heatmap"]
-
-# Colours for the categorical hue encodings shared by the scatter.
-_STATUS_COLORS = {"HET": "#C44E52", "HOM": "#4C72B0"}
-_VARTYPE_COLORS = {"SNV": "#4C72B0", "INS": "#55A868", "DEL": "#DD8452",
-                   "MNV": "#8172B3", "REF": "#999999"}
-
-
-def _sample_palette(labels):
-    """Return a ``{label: color}`` map, following the active style palette."""
-    labels = list(dict.fromkeys(labels))
-    active = get_active_style()
-    if active is not None and active.color_palette:
-        base = list(active.color_palette)
-    else:
-        import matplotlib.pyplot as plt
-        base = list(plt.rcParams["axes.prop_cycle"].by_key().get("color", []))
-    if not base:
-        base = ["#4C72B0", "#DD8452", "#55A868", "#C44E52", "#8172B3"]
-    return {lab: base[i % len(base)] for i, lab in enumerate(labels)}
-
-
-def _draw_gene_band(ax, colors, y0, y1):
-    """Draw the rCRS gene strip as coloured rectangles in ``[y0, y1]``."""
-    import matplotlib.patches as mpatches
-    for g in get_mt_genes():
-        ax.add_patch(mpatches.Rectangle(
-            (g["start"], y0), g["end"] - g["start"], y1 - y0,
-            facecolor=colors.get(g["feature_type"], "#999999"),
-            edgecolor="none", zorder=1))
-
 
 @styled_plot(figsize=(12, 3.8), apply_spines=True)
 def heteroplasmy_scatter(
@@ -148,8 +120,8 @@ def _resolve_hue(df, hue, feature_colors):
     if hue == "status" and "status" in df.columns:
         return _STATUS_COLORS, "status", "Zygosity"
     if hue == "var_type" and "var_type" in df.columns:
-        keys = list(dict.fromkeys(df["var_type"]))
-        return {k: _VARTYPE_COLORS.get(k, "#444444") for k in keys}, "var_type", "Variant type"
+        color_map = resolve_categorical_colors(df["var_type"], _VARTYPE_COLORS)
+        return color_map, "var_type", "Variant type"
     if hue == "sample" and "sample" in df.columns:
         return _sample_palette(df["sample"]), "sample", "Sample"
     # Default: feature type.
@@ -241,13 +213,14 @@ def heteroplasmy_heatmap(
     ax.set_ylabel("Sample")
     ax.set_xlim(0, len(site_order))
     ax.set_ylim(0, len(sample_order))
+
     # Invert last: set_ylim(0, n) afterwards would silently undo the inversion
     # and display the first sample at the bottom instead of the top.
     ax.invert_yaxis()
-
     if colorbar:
         cbar = ax.figure.colorbar(mesh, ax=ax, fraction=0.025, pad=0.02)
         cbar.set_label("Heteroplasmy fraction (VAF)", fontsize=7)
+
     return ax
 
 

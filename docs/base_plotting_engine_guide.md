@@ -1,4 +1,4 @@
-# Geneview Base Plotting Engine (`geneview._core`) — Developer Guide
+# Geneview Base Plotting Engine (`geneview.core`) — Developer Guide
 
 > Audience: contributors who want to add a new plotting function to geneview,
 > or refactor an existing one, on top of the shared base plotting engine.
@@ -26,7 +26,7 @@ differently) into each module, drifting over time: some functions hid the
 top/right spines, some did not; some used `plt.gca()`, some used
 `subplots(...)`; `karyoplot` did not even support the `style=` keyword.
 
-`geneview._core` collects that lifecycle into a **single, tested engine** so
+`geneview.core` collects that lifecycle into a **single, tested engine** so
 that:
 
 * every plot function behaves consistently,
@@ -40,30 +40,30 @@ is unchanged (`karyoplot` merely *gained* an optional `style=` keyword).
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  Plot modules:  gwas / popgene / baseplot / karyotype / ...   │  ← draw
+│  Plot modules:  gwas / popgene / baseplot / karyotype / ... │  ← draw
 ├─────────────────────────────────────────────────────────────┤
-│  geneview._core   (styled_plot, get_or_create_axes, colors)   │  ← engine
+│  geneview.core    (styled_plot, get_or_create_axes, colors) │  ← engine
 ├─────────────────────────────────────────────────────────────┤
-│  Infrastructure:  plotstyle / palette / utils                 │  ← shared
+│  Infrastructure:  plotstyle / palette / utils               │  ← shared
 └─────────────────────────────────────────────────────────────┘
 ```
 
-`_core` depends **only** on `plotstyle` and `palette`; it never imports a plot
-module, so there are no import cycles. Plot modules import from `.._core`.
+`core` depends **only** on `plotstyle` and `palette`; it never imports a plot
+module, so there are no import cycles. Plot modules import from `..core`.
 
-> **`_core` vs. `genometracks`:** this engine serves "one function → one Axes"
+> **`core` vs. `genometracks`:** this engine serves "one function → one Axes"
 > statistical plots; `geneview.genometracks` (the multi-track genome browser)
-> is a separate, sibling entry point that **does not reuse** `_core` but
+> is a separate, sibling entry point that **does not reuse** `core` but
 > **shares the same `plotstyle` foundation**. For why they divide up this way,
 > plus their applicable scenarios and call chains, see
-> [Plotting architecture: `_core` and `genometracks`](./plotting_architecture_design.md).
+> [Plotting architecture: `core` and `genometracks`](./plotting_architecture_design.md).
 
 ## 3. Public building blocks
 
 Import everything from the package root:
 
 ```python
-from geneview._core import styled_plot, get_or_create_axes, color_cycle, resolve_colors
+from geneview.core import styled_plot, get_or_create_axes, color_cycle, resolve_colors
 ```
 
 ### 3.1 `@styled_plot(...)` — the decorator (start here)
@@ -160,7 +160,7 @@ the length and warn, as `admixtureplot` does).
 ```python
 # geneview/<subpackage>/_myplot.py
 import numpy as np
-from .._core import styled_plot, color_cycle   # + get_or_create_axes / resolve_colors as needed
+from ..core import styled_plot, color_cycle   # + get_or_create_axes / resolve_colors as needed
 
 
 @styled_plot(figsize=(6, 4), subplot_kws={"facecolor": "w"})
@@ -271,7 +271,7 @@ python -m pytest geneview/tests/ -q
 ## 9. File map
 
 ```
-geneview/_core/
+geneview/core/
 ├── __init__.py       # public exports
 ├── canvas.py         # get_or_create_axes
 ├── colors.py         # color_cycle, resolve_colors

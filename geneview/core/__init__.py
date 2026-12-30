@@ -1,4 +1,4 @@
-"""geneview base plotting engine (``geneview._core``).
+"""geneview base plotting engine (``geneview.core``).
 
 This package holds the small, dependency-light primitives shared by every
 geneview plotting function.  It sits *above* the infrastructure layer

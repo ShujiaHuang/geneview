@@ -991,6 +991,40 @@ grtrack = GeneRegionTrack(
 
 ![Dense locus labels](../examples/figures/genome_tracks_gene_region_dense_labels.png)
 
+### LocusZoom Integration
+
+`geneview.locuszoomplot()` reuses `GeneRegionTrack` for its lower gene-model
+panel. Pass track options through `gene_track_kws`; nested `display_params`
+are merged with the default `label_position="below"` and
+`footprint_stacking=True` settings rather than replacing them:
+
+```python
+import geneview as gv
+
+axes = gv.locuszoomplot(
+    associations,                 # POS is 1-based; supply R2 relative to the lead variant
+    ld="R2",
+    region=region,                # GenomicInterval: 0-based, half-open
+    genes=gene_data,              # Gene models use the same interval convention
+    style="nature",
+    height_ratios=(3, 1),         # Association-panel / gene-panel geometry
+    gene_track_kws={
+        "collapse_transcripts": "longest",
+        "display_params": {
+            "gene_body_scale": 0.35,
+            "height_utr": 0.55,
+        },
+    },
+)
+```
+
+Use `gene_body_scale` and `height_utr` to adjust only the gene-body geometry;
+use `figsize` and `height_ratios` to adjust the overall canvas and panel
+allocation. The returned list contains the association Axes first and the
+gene Axes second, so either panel can be customised further before export.
+See the complete [LocusZoom example](../examples/scripts/locuszoom.py) and its
+[rendered figure](../examples/figures/locuszoom.png).
+
 ### Exon Annotation Labels
 
 Label individual exons with different information modes:

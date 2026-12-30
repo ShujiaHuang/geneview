@@ -24,6 +24,7 @@ Some of the features that geneview offers are:
 
 - **Manhattan plot** — GWAS association results with significance thresholds, top-SNP annotation, and chromosome zoom.
 - **Q-Q plot** — Quantile-quantile plots for P-value distributions with genomic inflation factor (λ).
+- **LocusZoom-style regional association plot** — Regional P-values with user-supplied LD r² coloring, lead-variant highlighting, and synchronized, size-adjustable gene models.
 - **Forest plot** — Effect estimates with confidence intervals, optional ratio-scale axes, reference lines, and formatted value columns.
 - **Admixture plot** — Population structure visualization from ADMIXTURE output (.Q files) with hierarchical clustering.
 - **Venn diagram** — Set intersection diagrams for 2–6 datasets with customizable petal labels and colors.
@@ -705,9 +706,46 @@ ax.figure.savefig("forestplot.png", dpi=300, bbox_inches="tight")
 For linear effect sizes, omit `log_scale=True` and commonly use `refline=0`.
 Use custom column names through `label=`, `estimate=`, `lower=`, and `upper=`.
 
+### LocusZoom-style regional association plots
+
+`locuszoomplot()` combines regional association results with an optional gene-model
+panel on a shared genomic axis. The lead variant is shown as a purple diamond;
+other variants can be colored by a user-supplied LD r² column. geneview does not
+infer LD from physical distance or retrieve remote annotations.
+
+```python
+import geneview as gv
+
+# regional_results contains #CHROM, POS, P, ID, and pairwise LD in R2.
+# gene_models uses 0-based, half-open chrom/start/end coordinates.
+axes = gv.locuszoomplot(
+    regional_results,
+    ld="R2",
+    region=gv.GenomicInterval("chr10", 114_550_451, 115_067_678),
+    genes=gene_models,
+    style="nature",
+    gene_track_kws={
+        "display_params": {
+            "gene_body_scale": 0.35,  # thinner CDS/UTR bodies
+            "height_utr": 0.55,       # UTR height relative to CDS
+        },
+    },
+)
+axes[0].figure.savefig("locuszoom.png", dpi=300, bbox_inches="tight")
+```
+
+GWAS `POS` values are 1-based, whereas `region` and gene-model intervals use the
+genometracks 0-based, half-open convention. `gene_body_scale` adjusts vertical
+gene-body geometry independently of panel size in all four gene drawing styles;
+`height_utr` separately controls the UTR/CDS height ratio.
+
+![LocusZoom-style regional association plot](./examples/figures/locuszoom.png)
+
+- [Complete runnable example](./examples/scripts/locuszoom.py)
+
 ### Genome Tracks
 
-The **genome tracks** module provides a Gviz-inspired track browser for visualizing genomic features along a shared coordinate axis. Gene models support **four drawing styles**: UCSC (backbone line, thick CDS blocks, thin UTR blocks with steps at block junctions, intron chevron arrows, widened tiny exons via `min_exon_fraction`, and an arrow-tipped direction fallback for genes without room for chevrons), flybase (backbone + arrow-tipped last exon), tssarrow (TSS arrow + half-height exons), and exonarrows (full-height exons with arrows inside). All styles include strand-based coloring and left-positioned gene labels; the UCSC style additionally offers opt-in `footprint_stacking` and `label_position="below"` (LocusZoom-style centered labels with collision nudging and leader lines) for dense loci. Read alignments show **directional block arrows** indicating each read's orientation. It supports multiple track types including IdeogramTrack (chromosome ideogram), AnnotationTrack, GeneRegionTrack, DataTrack, SequenceTrack, AlignmentsTrack, BAMCoverageTrack, VCFTrack, GroupedAlignmentsTrack, DetailsAnnotationTrack, HighlightTrack, and OverlayTrack.
+The **genome tracks** module provides a Gviz-inspired track browser for visualizing genomic features along a shared coordinate axis. Gene models support **four drawing styles**: UCSC (backbone line, thick CDS blocks, thin UTR blocks with steps at block junctions, intron chevron arrows, widened tiny exons via `min_exon_fraction`, and an arrow-tipped direction fallback for genes without room for chevrons), flybase (backbone + arrow-tipped last exon), tssarrow (TSS arrow + half-height exons), and exonarrows (full-height exons with arrows inside). All four styles support `gene_body_scale` for vertical gene-body sizing and `height_utr` for independent UTR/CDS height control without changing genomic widths or panel geometry. All styles include strand-based coloring and left-positioned gene labels; the UCSC style additionally offers opt-in `footprint_stacking` and `label_position="below"` (LocusZoom-style centered labels with collision nudging and leader lines) for dense loci. Read alignments show **directional block arrows** indicating each read's orientation. It supports multiple track types including IdeogramTrack (chromosome ideogram), AnnotationTrack, GeneRegionTrack, DataTrack, SequenceTrack, AlignmentsTrack, BAMCoverageTrack, VCFTrack, GroupedAlignmentsTrack, DetailsAnnotationTrack, HighlightTrack, and OverlayTrack.
 
 #### IdeogramTrack — Chromosome ideogram (auto-loaded)
 

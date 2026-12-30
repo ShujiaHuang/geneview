@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from ..algorithm import hierarchical_cluster
-from .._core import styled_plot, resolve_colors, color_cycle, get_or_create_axes
+from ..core import styled_plot, resolve_colors, color_cycle, get_or_create_axes
 
 
 def _draw_admixtureplot(

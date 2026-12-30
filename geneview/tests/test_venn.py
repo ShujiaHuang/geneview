@@ -8,6 +8,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+from geneview.baseplot import _venn as venn_module
 from geneview.baseplot._venn import (
     venn,
     vennx,
@@ -367,6 +368,20 @@ class TestVennProportional:
         ax = venn(data, proportional=True, legend_use_petal_color=True)
         assert ax is not None
         assert len(ax.patches) == 3
+
+    def test_proportional_computes_petals_once(self, monkeypatch):
+        original = venn_module._generate_petal_counts
+        calls = 0
+
+        def counted(datasets):
+            nonlocal calls
+            calls += 1
+            return original(datasets)
+
+        monkeypatch.setattr(venn_module, "_generate_petal_counts", counted)
+        ax = venn({"A": {1, 2}, "B": {2, 3}}, proportional=True)
+        assert calls == 1
+        plt.close(ax.figure)
 
     def test_proportional_too_many_sets_warns_and_falls_back(self):
         data = {chr(65 + i): {i, i + 1} for i in range(4)}

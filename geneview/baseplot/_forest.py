@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from .._core import styled_plot
+from ..core import styled_plot
 
 
 def _numeric_column(data, column):
@@ -23,12 +23,15 @@ def _numeric_column(data, column):
 def _validate_xlim(xlim):
     if xlim is None:
         return None
+
     try:
         limits = np.asarray(tuple(xlim), dtype=float)
     except (TypeError, ValueError) as exc:
         raise ValueError("xlim must be a (lower, upper) pair of finite numbers.") from exc
+
     if limits.shape != (2,) or not np.isfinite(limits).all() or limits[0] >= limits[1]:
         raise ValueError("xlim must be a (lower, upper) pair with lower < upper.")
+
     return tuple(limits)
 
 

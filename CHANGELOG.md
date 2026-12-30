@@ -8,6 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **LocusZoom-style regional association plots:** `geneview.locuszoomplot()`
+  combines regional P-values, lead-variant highlighting, user-supplied LD r²
+  colors, significance thresholds, and optional synchronized gene models. It
+  supports external Axes, journal styles, and customizable panel layouts without
+  inferring LD from physical distance or retrieving remote annotations. See
+  `examples/scripts/locuszoom.py` and `examples/figures/locuszoom.png`.
+- **Cross-style gene-body sizing:** `GeneRegionTrack` now accepts
+  `gene_body_scale`, a finite positive vertical scale for UCSC, flybase,
+  tssarrow, exonarrows, and ungrouped features. It preserves genomic widths,
+  row centres, labels, and panel geometry. `height_utr` independently controls
+  the UTR/CDS height ratio in every style; `None` preserves the style default
+  (0.5 for UCSC, 1.0 otherwise). These controls are also available through
+  `locuszoomplot(gene_track_kws={"display_params": ...})`.
 - **Forest plots:** `geneview.forestplot()` renders effect estimates and
   confidence intervals with ordered row labels, optional logarithmic ratio
   axes, reference lines, explicit limits, and formatted estimate/CI labels.
@@ -77,14 +90,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the gene span with collision nudging and leader lines; the default
     `"left"` keeps the UCSC convention.
   - New example `examples/scripts/genome_tracks_gene_region_readability.py`
-    and guide section "Gene-Body Readability" in `docs/genome_tracks_guide.md`.
+    and guide section "Gene-Body Sizing and Readability" in `docs/genome_tracks_guide.md`.
 
 ### Changed
+- **Public base plotting engine package:** renamed `geneview._core` to
+  `geneview.core`. The public building blocks remain `styled_plot`,
+  `get_or_create_axes`, `color_cycle`, and `resolve_colors`; all plotting
+  function APIs are unchanged. Internal imports must now use `geneview.core`.
 - **Python support:** the minimum supported version is now Python 3.11; Python
   3.9 and 3.10 are no longer supported. CI covers Python 3.11–3.13 and uses an
   Ubuntu 24.04 runner to avoid unexpected `ubuntu-latest` migrations.
 
 ### Fixed
+- **GeneRegionTrack UTR height contract:** UCSC and exonarrows now honor
+  `height_utr` instead of ignoring it, and flybase single-exon UTRs use the
+  configured height and color. Scaled downstream-exon tapers and below-gene
+  label offsets follow the actual rendered body height.
+- **LocusZoom gene-track option merging:** custom `display_params` are merged
+  with the default below-gene labels and footprint-aware stacking instead of
+  replacing them; caller-owned option dictionaries remain unchanged.
 - **Stacking mode semantics (`AnnotationTrack` / `GeneRegionTrack`):**
   `stacking="full"` now gives every feature its own row as documented,
   instead of silently behaving like `squish`/`pack`; `stacking="hide"` now

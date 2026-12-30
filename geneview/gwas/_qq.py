@@ -8,7 +8,7 @@ import numpy as np
 from scipy.stats import norm, chi2
 
 from ..utils import is_numeric
-from .._core import styled_plot
+from ..core import styled_plot
 
 
 def ppoints(n, a=0.5):

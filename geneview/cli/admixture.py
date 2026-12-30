@@ -34,8 +34,6 @@ Specify group order and sample a fraction of each population::
 
 Author: Shujia Huang
 """
-import sys
-
 from .utils import add_common_figure_args, add_style_arg, create_figure, save_figure, resolve_output_path
 
 

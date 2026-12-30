@@ -38,7 +38,6 @@ Plot only chromosome 8 with a custom title::
 
 Author: Shujia Huang
 """
-import sys
 import pandas as pd
 
 from .utils import (add_common_figure_args, add_style_arg, add_table_input_args,

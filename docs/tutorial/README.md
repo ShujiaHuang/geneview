@@ -6,12 +6,13 @@ This directory contains Jupyter notebook tutorials for **geneview** — a Python
 
 | Tutorial | Description | Notebook |
 |----------|-------------|----------|
-| **GWAS Plots** | Manhattan plots and Q-Q plots for genome-wide association studies | [gwas_plot.ipynb](./gwas_plot.ipynb) |
+| **GWAS Plots** | Manhattan, Q-Q, and LocusZoom-style regional association plots with LD colours and gene models | [gwas_plot.ipynb](./gwas_plot.ipynb) |
 | **Admixture** | Population structure visualization from ADMIXTURE output | [admixture.ipynb](./admixture.ipynb) |
 | **Venn Diagrams** | Set intersection diagrams for 2–6 datasets | [venn.ipynb](./venn.ipynb) |
+| **Forest Plots** | Effect estimates and confidence intervals on linear or ratio scales | [forest_plot.ipynb](./forest_plot.ipynb) |
 | **Color Palettes** | Color schemes and palette customization for genomics figures | [palettes.ipynb](./palettes.ipynb) |
-| **Plot Styles** | Journal-compliant figure styles (Nature, Science, Cell) with a single function call | [plotstyle.ipynb](./plotstyle.ipynb) |
-| **Genome Tracks** | Gviz-style genome track visualization (axis, annotations, gene models, data tracks, highlights) | [genome_tracks.ipynb](./genome_tracks.ipynb) |
+| **Plot Styles & Core** | Journal-compliant styles plus reusable `geneview.core` decorators, canvas helpers, and colour utilities | [plotstyle.ipynb](./plotstyle.ipynb) |
+| **Genome Tracks** | Gviz-style tracks, `PlotStyle` objects, physical sizing, multi-view layouts, and export | [genome_tracks.ipynb](./genome_tracks.ipynb) |
 | **Mutation Tracks** | Lollipop- and dandelion-style visualization of mutations, variants, and methylation sites (`LolliplotTrack`, `DandelionTrack`) | [mutation_tracks.ipynb](./mutation_tracks.ipynb) |
 
 ### Additional Documentation
@@ -19,6 +20,7 @@ This directory contains Jupyter notebook tutorials for **geneview** — a Python
 | Document | Description |
 |----------|-------------|
 | [User Guide](../user_guide.md) | Comprehensive guide covering all geneview modules (GWAS, Venn, Admixture, Karyotype, Genome Tracks, CLI, and more) |
+| [Base Plotting Engine Developer Guide](../base_plotting_engine_guide.md) | Architecture and usage of `geneview.core` for custom plotting functions and extensions |
 | [Genome Tracks Guide](../genome_tracks_guide.md) | Detailed Gviz-style guide for the `geneview.genometracks` module — track types, display parameters, file I/O, and complete examples |
 | [mtDNA Guide](../mtdna_guide.md) | Detailed guide for the `geneview.mtdna` module — MitoQuest-style readers, circular genome map, heteroplasmy landscape/heatmap, coverage, and copy number |
 
@@ -55,6 +57,20 @@ $ jupyter notebook
 ```
 
 Then navigate to any `.ipynb` file above and select the **Python3(geneview)** kernel to get started.
+
+### Maintain Notebooks with nbformat
+
+Use `ci/notebook_cells.py` for structured notebook maintenance. It reads and writes with `nbformat`, targets cells by ID, preserves existing outputs and metadata, assigns IDs to legacy cells, validates the result, and saves atomically. Avoid raw string replacement on `.ipynb` files.
+
+```bash
+# List cell IDs and source previews
+python ci/notebook_cells.py list docs/tutorial/plotstyle.ipynb
+
+# Validate one or more notebooks
+python ci/notebook_cells.py validate docs/tutorial/*.ipynb
+```
+
+See [`ci/update_tutorial_notebooks.py`](../../ci/update_tutorial_notebooks.py) for an idempotent example of inserting cells and updating existing sources by cell ID.
 
 ### Dataset
 

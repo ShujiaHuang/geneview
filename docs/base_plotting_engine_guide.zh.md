@@ -1,4 +1,4 @@
-# Geneview 基础绘图引擎（`geneview._core`）开发者指南
+# Geneview 基础绘图引擎（`geneview.core`）开发者指南
 
 > 读者对象：希望在共享的基础绘图引擎之上，为 geneview 新增绘图函数，
 > 或重构现有绘图函数的贡献者。
@@ -25,7 +25,7 @@ def someplot(data, ..., ax=None, style=None, **kwargs):
 有的用 `plt.gca()`，有的用 `subplots(...)`；`karyoplot` 甚至根本不支持
 `style=` 参数。
 
-`geneview._core` 把这套生命周期收敛为**一个经过测试的引擎**，从而实现：
+`geneview.core` 把这套生命周期收敛为**一个经过测试的引擎**，从而实现：
 
 * 所有绘图函数行为一致；
 * 新增绘图函数只需写几行绘图代码；
@@ -40,27 +40,27 @@ def someplot(data, ..., ax=None, style=None, **kwargs):
 ┌─────────────────────────────────────────────────────────────┐
 │  绘图模块层：gwas / popgene / baseplot / karyotype / ...       │  ← 绘图
 ├─────────────────────────────────────────────────────────────┤
-│  geneview._core（styled_plot、get_or_create_axes、colors）     │  ← 引擎
+│  geneview.core （styled_plot、get_or_create_axes、colors）     │  ← 引擎
 ├─────────────────────────────────────────────────────────────┤
 │  基础设施层：plotstyle / palette / utils                       │  ← 共享
 └─────────────────────────────────────────────────────────────┘
 ```
 
-`_core` **只**依赖 `plotstyle` 与 `palette`，从不导入任何绘图模块，因此不存在
-循环导入。绘图模块通过 `from .._core import ...` 使用引擎。
+`core` **只**依赖 `plotstyle` 与 `palette`，从不导入任何绘图模块，因此不存在
+循环导入。绘图模块通过 `from ..core import ...` 使用引擎。
 
-> **`_core` 与 `genometracks` 的关系：** 本引擎服务于"单函数→单 Axes"的统计图；
+> **`core` 与 `genometracks` 的关系：** 本引擎服务于"单函数→单 Axes"的统计图；
 > `geneview.genometracks`（多轨道基因组浏览器）是另一套并列入口，它
-> **不复用** `_core`，但与 `_core` **共享同一个 `plotstyle` 样式底座**。
+> **不复用** `core`，但与 `core` **共享同一个 `plotstyle` 样式底座**。
 > 两者为何这样分工、各自的适用场景与调用链路，见
-> [绘图架构设计：`_core` 与 `genometracks`](./plotting_architecture_design.zh.md)。
+> [绘图架构设计：`core` 与 `genometracks`](./plotting_architecture_design.zh.md)。
 
 ## 3. 对外可用的构件
 
 从包根统一导入：
 
 ```python
-from geneview._core import styled_plot, get_or_create_axes, color_cycle, resolve_colors
+from geneview.core import styled_plot, get_or_create_axes, color_cycle, resolve_colors
 ```
 
 ### 3.1 `@styled_plot(...)` —— 装饰器（从这里开始）
@@ -152,7 +152,7 @@ for group in groups:
 ```python
 # geneview/<subpackage>/_myplot.py
 import numpy as np
-from .._core import styled_plot, color_cycle   # 按需再加 get_or_create_axes / resolve_colors
+from ..core import styled_plot, color_cycle   # 按需再加 get_or_create_axes / resolve_colors
 
 
 @styled_plot(figsize=(6, 4), subplot_kws={"facecolor": "w"})
@@ -257,7 +257,7 @@ python -m pytest geneview/tests/ -q
 ## 9. 文件结构
 
 ```
-geneview/_core/
+geneview/core/
 ├── __init__.py       # 对外导出
 ├── canvas.py         # get_or_create_axes
 ├── colors.py         # color_cycle、resolve_colors

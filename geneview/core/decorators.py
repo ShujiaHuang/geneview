@@ -50,7 +50,7 @@ def styled_plot(
 
     * enters ``use_style(style)`` (a no-op when ``style is None``);
     * replaces ``ax=None`` with a freshly created axes (see
-      :func:`geneview._core.canvas.get_or_create_axes`);
+      :func:`geneview.core.canvas.get_or_create_axes`);
     * applies the active style's spine rules when ``apply_spines`` is True;
     * closes the auto-created figure if the body raises, so invalid input does
       not leak half-drawn figures.

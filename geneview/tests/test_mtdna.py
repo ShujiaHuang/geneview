@@ -16,6 +16,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from geneview import mtdna
+import geneview.genometracks as genometracks_api
 from geneview.mtdna._reference import (
     MT_LENGTH,
     get_mt_genes,
@@ -23,7 +24,9 @@ from geneview.mtdna._reference import (
     genes_in_range,
     is_mt_contig,
 )
-from geneview.mtdna._utils import resolve_feature_colors, coerce_variant_frame
+from geneview.mtdna._utils import (
+    coerce_variant_frame, resolve_categorical_colors, resolve_feature_colors,
+)
 from geneview.plotstyle import use_style
 
 
@@ -251,6 +254,56 @@ class TestReadMitoCoverage:
         df = mtdna.read_mito_coverage([bam], bins=50)
         assert set(df["sample"]) == {"s1"}
 
+    def test_mixed_bam_cram_use_public_readers(self, tmp_path, monkeypatch):
+        bam = tmp_path / "one.bam"
+        cram = tmp_path / "two.cram"
+        bam.touch()
+        cram.touch()
+        opened = []
+        calls = []
+
+        class FakeAlignment:
+            references = ["chrM"]
+
+            def get_reference_length(self, name):
+                assert name == "chrM"
+                return MT_LENGTH
+
+            def close(self):
+                pass
+
+        def fake_open(path, reference=None, mode=None):
+            opened.append((path, reference, mode))
+            return FakeAlignment()
+
+        def coverage_frame(region):
+            return pd.DataFrame([{
+                "chrom": region.chrom, "start": 0, "end": 100, "value": 10.0,
+            }])
+
+        def fake_bam_reader(path, region, bins):
+            calls.append(("bam", path, region, bins, None))
+            return coverage_frame(region)
+
+        def fake_cram_reader(path, region, bins, reference=None):
+            calls.append(("cram", path, region, bins, reference))
+            return coverage_frame(region)
+
+        monkeypatch.setattr(genometracks_api, "open_alignment_file", fake_open)
+        monkeypatch.setattr(genometracks_api, "read_bam_coverage", fake_bam_reader)
+        monkeypatch.setattr(genometracks_api, "read_cram_coverage", fake_cram_reader)
+
+        df = mtdna.read_mito_coverage(
+            [str(bam), str(cram)], sample_names=["B", "C"],
+            bins=10, reference="ref.fa",
+        )
+
+        assert [call[0] for call in calls] == ["bam", "cram"]
+        assert [call[4] for call in calls] == [None, "ref.fa"]
+        assert [call[2].chrom for call in calls] == ["chrM", "chrM"]
+        assert [item[2] for item in opened] == ["rb", "rc"]
+        assert set(df["sample"]) == {"B", "C"}
+
     def test_missing_contig_raises(self, tmp_path):
         pysam = pytest.importorskip("pysam")
         header = {"HD": {"VN": "1.6"}, "SQ": [{"SN": "chr1", "LN": 1000}]}
@@ -274,6 +327,20 @@ class TestUtils:
     def test_resolve_feature_colors_override(self):
         colors = resolve_feature_colors({"tRNA": "#000000"})
         assert colors["tRNA"] == "#000000"
+
+    def test_categorical_colors_preserve_first_appearance(self):
+        colors = resolve_categorical_colors(
+            ["DEL", "SNV", "DEL", "OTHER"], {"SNV": "blue", "DEL": "red"},
+        )
+        assert list(colors) == ["DEL", "SNV", "OTHER"]
+        assert colors["OTHER"] == "#444444"
+
+    def test_categorical_colors_honour_explicit_order(self):
+        colors = resolve_categorical_colors(
+            ["HOM", "HET", "HOM"], {"HET": "red", "HOM": "blue"},
+            order=("HET", "HOM"),
+        )
+        assert list(colors) == ["HET", "HOM"]
 
     def test_coerce_variant_frame_adds_feature_type(self):
         df = coerce_variant_frame(pd.DataFrame({"pos": [3308], "vaf": [0.5]}))

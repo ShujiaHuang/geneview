@@ -12,11 +12,14 @@ from typing import Dict, Optional
 
 import numpy as np
 
-from .._core.decorators import styled_plot
+from ..core.decorators import styled_plot
 from ._reference import (
     MT_LENGTH, MT_FEATURE_LABELS, get_mt_genes,
 )
-from ._utils import resolve_feature_colors, coerce_variant_frame
+from ._utils import (
+    _STATUS_COLORS, _VARTYPE_COLORS, coerce_variant_frame,
+    resolve_categorical_colors, resolve_feature_colors,
+)
 
 __all__ = ["mito_genome_map"]
 
@@ -206,14 +209,13 @@ def mito_genome_map(
 def _lollipop_color_map(df, color_by, feature_colors):
     """Return (``{key: color}``, group_column) for the requested encoding."""
     if color_by == "status" and "status" in df.columns:
-        palette = {"HET": "#C44E52", "HOM": "#4C72B0"}
-        keys = [k for k in ("HET", "HOM") if k in set(df["status"])]
-        return {k: palette.get(k, "#444444") for k in keys}, "status"
+        color_map = resolve_categorical_colors(
+            df["status"], _STATUS_COLORS, order=("HET", "HOM"),
+        )
+        return color_map, "status"
     if color_by == "var_type" and "var_type" in df.columns:
-        palette = {"SNV": "#4C72B0", "INS": "#55A868", "DEL": "#DD8452",
-                   "MNV": "#8172B3", "REF": "#999999"}
-        keys = list(dict.fromkeys(df["var_type"]))
-        return {k: palette.get(k, "#444444") for k in keys}, "var_type"
+        color_map = resolve_categorical_colors(df["var_type"], _VARTYPE_COLORS)
+        return color_map, "var_type"
     # Default: colour by feature type.
     return dict(feature_colors), "feature_type"
 

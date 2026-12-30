@@ -337,8 +337,10 @@ def read_mito_coverage(
     ValueError
         If a file has no recognisable mitochondrial contig.
     """
-    from ..genometracks._base import GenomicInterval
-    from ..genometracks._io import open_alignment_file, _read_alignment_coverage
+    from ..genometracks import (
+        GenomicInterval, open_alignment_file,
+        read_bam_coverage, read_cram_coverage,
+    )
 
     if isinstance(filepaths, str):
         filepaths = [filepaths]
@@ -378,9 +380,11 @@ def read_mito_coverage(
             aln.close()
 
         region = GenomicInterval(mt_contig, 0, length)
-        cov = _read_alignment_coverage(
-            path, region=region, bins=bins, mode=mode, reference=reference,
-        )
+        if mode == "rc":
+            cov = read_cram_coverage(path, region=region, bins=bins, reference=reference)
+        else:
+            cov = read_bam_coverage(path, region=region, bins=bins)
+
         cov = cov.copy()
         cov["sample"] = sample
         # Bin midpoint as 1-based position for plotting against the gene map.
@@ -390,4 +394,5 @@ def read_mito_coverage(
 
     if not frames:
         return pd.DataFrame(columns=["sample", "chrom", "start", "end", "pos", "depth"])
+
     return pd.concat(frames, ignore_index=True)
