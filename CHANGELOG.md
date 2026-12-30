@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-30
+
 ### Added
 - **LocusZoom-style regional association plots:** `geneview.locuszoomplot()`
   combines regional P-values, lead-variant highlighting, user-supplied LD r²
@@ -193,6 +195,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   strip misaligned with neighbouring blocks. CDS blocks are now symmetric
   thick rectangles; the CDS/UTR step appears at the junction with the thin
   UTR block, as intended.
+
+[Unreleased]: https://github.com/ShujiaHuang/geneview/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/ShujiaHuang/geneview/compare/v0.9.0...v0.10.0
 
 ## [0.9.0] - 2026-10-15
 
