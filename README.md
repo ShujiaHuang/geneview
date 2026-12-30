@@ -24,6 +24,7 @@ Some of the features that geneview offers are:
 
 - **Manhattan plot** — GWAS association results with significance thresholds, top-SNP annotation, and chromosome zoom.
 - **Q-Q plot** — Quantile-quantile plots for P-value distributions with genomic inflation factor (λ).
+- **Forest plot** — Effect estimates with confidence intervals, optional ratio-scale axes, reference lines, and formatted value columns.
 - **Admixture plot** — Population structure visualization from ADMIXTURE output (.Q files) with hierarchical clustering.
 - **Venn diagram** — Set intersection diagrams for 2–6 datasets with customizable petal labels and colors.
 - **Karyotype plot** — Cytogenetic band visualization with G-banding color schemes.
@@ -676,6 +677,33 @@ With more than 3 sets, `proportional=True` is ignored (with a warning) and the
 schematic layout is used instead.
 
 - [More tutorials about venn](./docs/tutorial/venn.ipynb)
+
+### Forest plots
+
+`forestplot()` visualizes effect estimates and confidence intervals for studies,
+groups, or variants. Input rows retain their order, with the first row at the
+top. It supports external Matplotlib axes, journal styles, logarithmic ratio
+scales, and optional formatted estimate/CI labels.
+
+```python
+import pandas as pd
+import geneview as gv
+
+effects = pd.DataFrame({
+    "label": ["Study A", "Study B", "Combined"],
+    "estimate": [1.20, 0.85, 1.05],
+    "lower": [0.90, 0.60, 0.88],
+    "upper": [1.60, 1.20, 1.25],
+})
+ax = gv.forestplot(
+    effects, refline=1, log_scale=True, show_values=True,
+    xlabel="Odds ratio (95% CI)", style="nature",
+)
+ax.figure.savefig("forestplot.png", dpi=300, bbox_inches="tight")
+```
+
+For linear effect sizes, omit `log_scale=True` and commonly use `refline=0`.
+Use custom column names through `label=`, `estimate=`, `lower=`, and `upper=`.
 
 ### Genome Tracks
 

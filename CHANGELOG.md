@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Forest plots:** `geneview.forestplot()` renders effect estimates and
+  confidence intervals with ordered row labels, optional logarithmic ratio
+  axes, reference lines, explicit limits, and formatted estimate/CI labels.
+  The API supports external Axes, journal styles, custom column names, and
+  Matplotlib errorbar customization with strict interval validation.
 - **Unified GenomeTracks style resolution:** `plotstyle.resolve_style()` accepts
   a registered style name or a `PlotStyle` object without applying global
   state. The same object-style support is available in `plot_tracks()`, grid

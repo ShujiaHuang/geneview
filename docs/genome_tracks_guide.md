@@ -793,8 +793,9 @@ axes = plot_tracks([grtrack], region=region)
 
 ### Drawing Details
 
-- **Thick boxes**: CDS (coding sequence) features — drawn at 70% of row height
-- **Thin boxes**: UTR features (5' UTR, 3' UTR, and other non-coding features) — drawn at 35% of row height; the CDS/UTR step appears at the junction between the thick and thin blocks
+- **Thick boxes**: CDS (coding sequence) features — drawn at 70% of the scaled gene-body row height
+- **Thin boxes**: UTR features (5' UTR, 3' UTR, and other non-coding features) — default to half the CDS height in UCSC style; adjust with `height_utr`. The CDS/UTR step appears at the junction between the thick and thin blocks
+- **Vertical sizing**: `gene_body_scale` scales exon/UTR bodies and their associated marks in every style without changing genomic widths, row centres, label size, or panel geometry
 - **Lines**: Introns connecting exons (thin horizontal lines with directional chevron arrows indicating strand)
 - **Minimum exon width**: exons narrower than `min_exon_fraction` of the view (default 0.006) are widened around their true centre; touching CDS/UTR parts of one exon are widened together with their internal boundary kept proportional
 - **Direction fallback**: when no intron can carry a chevron (single-exon genes, or introns too narrow at this zoom), the most downstream exon box is tapered into an arrow; skipped when the transcript continues beyond the view edge
@@ -844,6 +845,12 @@ grtrack = GeneRegionTrack(data, style="exonarrows")
 Style-specific display parameters can be passed via `display_params`:
 
 ```python
+# Compact UCSC bodies with independent UTR/CDS proportions
+grtrack = GeneRegionTrack(
+    data, style="UCSC",
+    display_params={"gene_body_scale": 0.35, "height_utr": 0.55},
+)
+
 # Flybase with grey UTR at half height and dark backbone
 grtrack = GeneRegionTrack(
     data, style="flybase",
@@ -910,6 +917,7 @@ grtrack = GeneRegionTrack(data, show_id=None)
 | `fontsize` | 8 | Label font size |
 | `fontcolor` | `"#333333"` | Label text color |
 | `lwd` | 0.8 | Line width |
+| `gene_body_scale` | 1.0 | Positive vertical scale for gene-body geometry in all styles; does not change track/panel size or genomic widths |
 
 **Style-specific parameters** (UCSC / flybase / tssarrow / exonarrows):
 
@@ -918,7 +926,7 @@ grtrack = GeneRegionTrack(data, show_id=None)
 | `color_utr` | `None` | Explicit UTR color (None = same as exon) |
 | `color_backbone` | `None` | Backbone line color for UCSC and flybase (None = same as intron) |
 | `color_arrow` | `None` | Arrow color inside exons for exonarrows (None = same as exon) |
-| `height_utr` | 1.0 | UTR height relative to CDS (1 = same height) |
+| `height_utr` | `None` | UTR height relative to CDS; `None` preserves the style default (0.5 for UCSC, 1.0 for the other styles); 0 hides UTR thickness |
 | `height_intron` | 0.5 | Intron connector height relative to CDS (exonarrows) |
 | `arrow_interval` | 2 | Spacing between arrows inside exons (exonarrows) |
 | `arrowhead_fraction` | 0.004 | Arrowhead size as fraction of region span (flybase) |
@@ -933,7 +941,21 @@ grtrack = GeneRegionTrack(data, show_id=None)
 | `footprint_stacking` | `False` | Stack by rendered footprint (widened boxes + label width) instead of raw intervals; useful for dense loci |
 | `label_position` | `"left"` | `"left"` (UCSC convention) or `"below"` (LocusZoom-style labels centered under the gene span, with collision nudging and leader lines) |
 
-### Gene-Body Readability
+### Gene-Body Sizing and Readability
+
+Use `gene_body_scale` to make gene bodies thinner or thicker without changing
+the genomic x coordinates, minimum-exon widening, panel size, or label font.
+`height_utr` then controls UTR thickness relative to the scaled CDS height.
+For example, `gene_body_scale=0.35, height_utr=0.55` produces compact CDS
+blocks with UTRs at 55% of the CDS height. These controls work in UCSC,
+flybase, tssarrow, and exonarrows styles, including ungrouped features.
+
+```python
+grtrack = GeneRegionTrack(
+    data,
+    display_params={"gene_body_scale": 0.35, "height_utr": 0.55},
+)
+```
 
 At wide zooms a 50-bp exon can be sub-pixel and vanish, and a single-exon
 gene carries no intron chevrons to show its direction. The UCSC style

@@ -35,6 +35,7 @@ Supports transcript grouping, strand-aware coloring, and gene/transcript/exon la
 Ported from Gviz's GeneRegionTrack-class.R and pyGenomeTracks' BedTrack.py.
 """
 
+from numbers import Real
 from typing import Optional, Dict, Any, Union
 from packaging.version import Version
 
@@ -81,6 +82,28 @@ def _is_thin_feature(feat: str) -> bool:
     return _normalize_feature(feat).lower() in _THIN_BOX_FEATURES
 
 
+def _validate_gene_body_scale(value) -> float:
+    """Return a finite positive multiplier for vertical gene-body geometry."""
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
+        raise ValueError("gene_body_scale must be a finite positive number.")
+    value = float(value)
+    if not np.isfinite(value) or value <= 0:
+        raise ValueError("gene_body_scale must be a finite positive number.")
+    return value
+
+
+def _resolve_utr_height(value, default: float) -> float:
+    """Resolve UTR height relative to CDS while preserving style defaults."""
+    if value is None:
+        return default
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
+        raise ValueError("height_utr must be None or a finite non-negative number.")
+    value = float(value)
+    if not np.isfinite(value) or value < 0:
+        raise ValueError("height_utr must be None or a finite non-negative number.")
+    return value
+
+
 class GeneRegionTrack(StackedTrack):
     """A track for displaying gene model annotations.
 
@@ -124,13 +147,17 @@ class GeneRegionTrack(StackedTrack):
         Additional display parameters. Supports pyGenomeTracks-style params:
         ``color_utr``, ``color_backbone``, ``color_arrow``, ``height_utr``,
         ``height_intron``, ``arrow_interval``, ``arrowhead_fraction``,
-        ``arrowhead_included``, ``arrow_length``.  Gene-body readability
-        params: ``min_exon_fraction`` (minimum exon box width as a fraction
-        of the view span, default 0.006; 0 disables), ``footprint_stacking``
-        (stack by rendered footprint -- widened boxes and label width --
-        instead of raw intervals, default False), ``label_position``
-        (``"left"`` default, or ``"below"`` for LocusZoom-style labels
-        centered under the gene span with collision nudging and leaders).
+        ``arrowhead_included``, ``arrow_length``.  ``height_utr`` is the UTR
+        height relative to CDS; ``None`` preserves the style default (0.5 for
+        UCSC, 1.0 for the other styles).  Gene-body readability params:
+        ``gene_body_scale`` (positive vertical scale for exon/UTR boxes and
+        their associated marks in every style, default 1.0),
+        ``min_exon_fraction`` (minimum exon box width as a fraction of the
+        view span, default 0.006; 0 disables), ``footprint_stacking`` (stack
+        by rendered footprint -- widened boxes and label width -- instead of
+        raw intervals, default False), ``label_position`` (``"left"`` default,
+        or ``"below"`` for LocusZoom-style labels centered under the gene span
+        with collision nudging and leaders).
 
     Examples
     --------
@@ -182,13 +209,14 @@ class GeneRegionTrack(StackedTrack):
             "color_utr": None,               # None = same as exon; or explicit color
             "color_backbone": None,          # None = same as intron/exon color
             "color_arrow": None,             # None = same as exon color
-            "height_utr": 1.0,               # UTR height relative to CDS (1=same)
+            "height_utr": None,              # UTR/CDS ratio; None = style default
             "height_intron": 0.5,            # intron connector height relative to CDS
             "arrow_interval": 2,             # distance between arrows (in units of arrow size)
             "arrowhead_fraction": 0.004,     # arrowhead size as fraction of region span
             "arrowhead_included": False,     # whether arrow tip is at interval boundary
             "arrow_length": None,            # tssarrow: explicit arrow length in bp (None=auto)
             # --- gene-body readability (LocusZoom-inspired) ---
+            "gene_body_scale": 1.0,          # vertical gene-body scale (all styles)
             "min_exon_fraction": 0.006,      # min exon box width, fraction of view span (0=off)
             "footprint_stacking": False,     # stack by rendered footprint (boxes + labels)
             "label_position": "left",        # "left" (UCSC) or "below" (centered under gene)
@@ -300,6 +328,9 @@ class GeneRegionTrack(StackedTrack):
             total_rows = 1
 
         row_height = 0.85 / total_rows
+        body_row_height = row_height * _validate_gene_body_scale(
+            self.get_param("gene_body_scale", 1.0)
+        )
         y_positions = np.linspace(1.0 - row_height / 2, row_height / 2, total_rows)
 
         # Support reverse stacking order
@@ -330,7 +361,7 @@ class GeneRegionTrack(StackedTrack):
                 stack_row = group_to_stack[group_key]
                 y_center = y_positions[stack_row]
                 self._draw_transcript(
-                    ax, grp, region, y_center, row_height,
+                    ax, grp, region, y_center, body_row_height,
                     fill_color, fill_utr, edge_color, intron_color, lwd, alpha,
                 )
                 # Draw gene/transcript label
@@ -344,7 +375,9 @@ class GeneRegionTrack(StackedTrack):
                         self._draw_label(ax, grp, region, y_center, row_height, fontsize, fontcolor)
                         
             if below_specs:
-                self._draw_labels_below(ax, below_specs, region, row_height, fontsize, fontcolor)
+                self._draw_labels_below(
+                    ax, below_specs, region, body_row_height, fontsize, fontcolor
+                )
                 
         else:
             # No grouping - draw individual features
@@ -360,8 +393,10 @@ class GeneRegionTrack(StackedTrack):
                     if pd.notna(value) and value in scheme_map:
                         row_fill = scheme_map[value]
 
-                self._draw_single_feature(ax, row, region, y_center, row_height,
-                                          row_fill, fill_utr, edge_color, lwd, alpha)
+                self._draw_single_feature(
+                    ax, row, region, y_center, body_row_height,
+                    row_fill, fill_utr, edge_color, lwd, alpha,
+                )
 
         ax.axis("off")
 
@@ -690,7 +725,9 @@ class GeneRegionTrack(StackedTrack):
         color_utr = self.get_param("color_utr", None) or effective_utr
         color_backbone = self.get_param("color_backbone", None) or effective_intron
         color_arrow = self.get_param("color_arrow", None) or tx_color
-        height_utr = self.get_param("height_utr", 1.0)
+        height_utr = _resolve_utr_height(
+            self.get_param("height_utr"), 0.5 if self.style == "UCSC" else 1.0
+        )
         height_intron = self.get_param("height_intron", 0.5)
         arrow_interval = self.get_param("arrow_interval", 2)
         arrowhead_fraction = self.get_param("arrowhead_fraction", 0.004)
@@ -715,7 +752,7 @@ class GeneRegionTrack(StackedTrack):
             self._draw_transcript_exonarrows(
                 ax, grp, region, y_center, row_height,
                 tx_color, color_utr, effective_edge, color_arrow,
-                lwd, alpha, strand, height_intron, arrow_interval,
+                lwd, alpha, strand, height_utr, height_intron, arrow_interval,
                 small_relative, region,
             )
         else:
@@ -723,12 +760,12 @@ class GeneRegionTrack(StackedTrack):
             self._draw_transcript_ucsc(
                 ax, grp, region, y_center, row_height,
                 tx_color, effective_utr, effective_edge, effective_intron,
-                lwd, alpha, strand,
+                lwd, alpha, strand, height_utr,
             )
 
     def _draw_transcript_ucsc(self, ax, grp, region, y_center, row_height,
                                tx_color, effective_utr, edge_color, intron_color,
-                               lwd, alpha, strand):
+                               lwd, alpha, strand, height_utr):
         """Draw transcript in UCSC Genome Browser style.
 
         - Backbone line from transcript start to end (pyGenomeTracks)
@@ -742,7 +779,7 @@ class GeneRegionTrack(StackedTrack):
           an arrow so the transcript direction stays readable (LocusZoom)
         """
         thick_frac = 0.7   # CDS
-        thin_frac = 0.35   # UTR
+        thin_frac = thick_frac * height_utr
 
         positions = self._split_to_blocks(grp)
         if not positions:
@@ -828,8 +865,8 @@ class GeneRegionTrack(StackedTrack):
         # --- Step 2b: direction fallback when no intron chevron was drawn ---
         if strand in ("+", "-") and not drew_arrow and block_patches:
             self._taper_downstream_exon(
-                ax, block_patches, strand, region, y_center, row_height,
-                tx_color, effective_utr, alpha, backbone_line, 
+                ax, block_patches, strand, region, y_center,
+                tx_color, effective_utr, alpha, backbone_line,
                 tx_start, tx_end
             )
 
@@ -891,7 +928,7 @@ class GeneRegionTrack(StackedTrack):
         return out
 
     def _taper_downstream_exon(self, ax, block_patches, strand, region,
-                               y_center, row_height, tx_color, effective_utr,
+                               y_center, tx_color, effective_utr,
                                alpha, backbone_line, tx_start, tx_end):
         """Point the most downstream exon box when no intron chevron was drawn.
 
@@ -908,8 +945,6 @@ class GeneRegionTrack(StackedTrack):
         downstream side: the boxed exon at the view edge is then not the
         transcript's end, and an arrow there would claim a false terminus.
         """
-        thick_frac = 0.7
-        thin_frac = 0.35
         if strand == "+":
             if tx_end > region.end:
                 return
@@ -927,7 +962,7 @@ class GeneRegionTrack(StackedTrack):
 
         # Every block is a uniform-height box (CDS/UTR steps fall on block
         # junctions), so the arrow body is just the box cut at the shoulder.
-        h_end = row_height * (thin_frac if ft == "UTR" else thick_frac)
+        h_end = patch.get_height()
         color = effective_utr if ft == "UTR" else tx_color
         x_s = max(s, region.start)
         x_e = min(e, region.end)
@@ -1061,7 +1096,8 @@ class GeneRegionTrack(StackedTrack):
             x_e = min(e, region.end)
             if x_e <= x_s:
                 return
-            h = row_height * thick_frac
+            h = row_height * thick_frac * (height_utr if ft == "UTR" else 1.0)
+            color = utr_color if ft == "UTR" else tx_color
             if strand in ("+", "-"):
                 verts = self._make_bed_arrow(
                     x_s, x_e, strand, y_center, h / 2,
@@ -1069,14 +1105,14 @@ class GeneRegionTrack(StackedTrack):
                 )
                 poly = mpatches.Polygon(
                     verts, closed=True, fill=True,
-                    facecolor=tx_color, edgecolor=edge_color,
+                    facecolor=color, edgecolor=edge_color,
                     linewidth=0, alpha=alpha, zorder=3,
                 )
                 ax.add_patch(poly)
             else:
                 rect = mpatches.Rectangle(
                     (x_s, y_center - h / 2), x_e - x_s, h,
-                    facecolor=tx_color, edgecolor=edge_color,
+                    facecolor=color, edgecolor=edge_color,
                     linewidth=0, alpha=alpha, zorder=3,
                 )
                 ax.add_patch(rect)
@@ -1236,7 +1272,7 @@ class GeneRegionTrack(StackedTrack):
 
     def _draw_transcript_exonarrows(self, ax, grp, region, y_center, row_height,
                                      tx_color, utr_color, edge_color, arrow_color,
-                                     lwd, alpha, strand, height_intron,
+                                     lwd, alpha, strand, height_utr, height_intron,
                                      arrow_interval, small_relative, plot_region):
         """Draw transcript with arrows inside exon boxes.
 
@@ -1254,8 +1290,6 @@ class GeneRegionTrack(StackedTrack):
         full_h = row_height * thick_frac
         intron_h = full_h * height_intron
 
-        y_top = y_center + full_h / 2
-        y_bottom = y_center - full_h / 2
         y_intron_top = y_center + intron_h / 2
         y_intron_bottom = y_center - intron_h / 2
 
@@ -1272,6 +1306,9 @@ class GeneRegionTrack(StackedTrack):
                 continue
 
             # Draw exon rectangle
+            exon_h = full_h * (height_utr if ft == "UTR" else 1.0)
+            y_top = y_center + exon_h / 2
+            y_bottom = y_center - exon_h / 2
             vertices = [(x_s, y_top), (x_s, y_bottom),
                         (x_e, y_bottom), (x_e, y_top)]
             poly = mpatches.Polygon(
@@ -1284,7 +1321,7 @@ class GeneRegionTrack(StackedTrack):
             # Draw directional arrows inside the exon
             self._plot_small_arrow_on_interval(
                 ax, x_s, x_e,
-                y_center + full_h * 0.25, y_center - full_h * 0.25,
+                y_center + exon_h * 0.25, y_center - exon_h * 0.25,
                 strand, arrow_color, lwd, alpha,
                 small_relative, arrow_interval,
             )
@@ -1321,7 +1358,8 @@ class GeneRegionTrack(StackedTrack):
             return
 
         is_thin = _is_thin_feature(str(row.get("feature", "exon")))
-        h = row_height * (0.35 if is_thin else 0.7)
+        height_utr = _resolve_utr_height(self.get_param("height_utr"), 0.5)
+        h = row_height * 0.7 * (height_utr if is_thin else 1.0)
         effective_utr = self._fill_utr_override if hasattr(self, '_fill_utr_override') and self._fill_utr_override else fill_color
         color = effective_utr if is_thin else fill_color
         effective_edge = edge_color if edge_color and edge_color != "none" else "none"
@@ -1583,12 +1621,13 @@ _CLASS_DISPLAY_PARAM_OVERRIDES["GeneRegionTrack"] = {
     "color_utr": None,
     "color_backbone": None,
     "color_arrow": None,
-    "height_utr": 1.0,
+    "height_utr": None,
     "height_intron": 0.5,
     "arrow_interval": 2,
     "arrowhead_fraction": 0.004,
     "arrowhead_included": False,
     "arrow_length": None,
+    "gene_body_scale": 1.0,
     "min_exon_fraction": 0.006,
     "footprint_stacking": False,
     "label_position": "left",

@@ -3,8 +3,8 @@ __version__ = "0.9.0"
 from .palette import *
 from .utils import load_dataset, get_dataset_names
 from .karyotype import karyoplot
-from .baseplot import venn, generate_petal_labels
-from .gwas import manhattanplot, qqplot, qqnorm
+from .baseplot import forestplot, venn, generate_petal_labels
+from .gwas import locuszoomplot, manhattanplot, qqplot, qqnorm
 from .popgene import admixtureplot
 from .genometracks import (
     plot_tracks, GenomeAxisTrack, AnnotationTrack,

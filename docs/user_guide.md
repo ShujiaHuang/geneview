@@ -15,6 +15,7 @@
     - [Q-Q Plot](#q-q-plot)
     - [Q-Q Normal Plot](#q-q-normal-plot)
   - [Venn Diagrams](#venn-diagrams)
+  - [Forest Plots](#forest-plots)
   - [Population Structure (ADMIXTURE)](#population-structure-admixture)
   - [Karyotype Plots](#karyotype-plots)
   - [Color Palettes](#color-palettes)
@@ -211,6 +212,59 @@ ax = gv.venn(sets, proportional=True, style="nature", legend_use_petal_color=Tru
 
 With more than 3 sets, `proportional=True` is ignored (with a warning) and the
 schematic layout is used instead.
+
+---
+
+## Forest Plots
+
+Use `forestplot()` to compare effect estimates and confidence intervals across
+studies, groups, or variants. The required DataFrame columns default to
+`label`, `estimate`, `lower`, and `upper`; every row must satisfy
+`lower <= estimate <= upper` with finite numeric values. Rows are not sorted.
+
+```python
+import pandas as pd
+import geneview as gv
+
+effects = pd.DataFrame({
+    "label": ["Study A", "Study B", "Combined"],
+    "estimate": [1.20, 0.85, 1.05],
+    "lower": [0.90, 0.60, 0.88],
+    "upper": [1.60, 1.20, 1.25],
+})
+ax = gv.forestplot(
+    effects,
+    refline=1,
+    log_scale=True,
+    show_values=True,
+    xlabel="Odds ratio (95% CI)",
+    style="nature",
+)
+ax.figure.savefig("forestplot.pdf", bbox_inches="tight")
+```
+
+`log_scale=True` changes only the x-axis transform: point estimates, intervals,
+and formatted labels remain in their original units. It requires positive
+interval bounds and a positive reference line. For regression coefficients or
+other linear differences, leave `log_scale=False` and typically set
+`refline=0`; use `refline=None` to omit the reference line.
+
+| Parameter | Description |
+|-----------|-------------|
+| `label` | Row-label column; use `None` to label rows from the DataFrame index |
+| `estimate`, `lower`, `upper` | Point-estimate and confidence-interval column names |
+| `refline` | Vertical reference position, or `None` to disable it |
+| `log_scale` | Use a logarithmic x-axis for positive ratio measures |
+| `xlim` | Optional explicit `(lower, upper)` x-axis limits |
+| `show_values` | Add formatted estimate/CI text to the right of each row |
+| `value_fmt` | Format using `{estimate}`, `{lower}`, and `{upper}` fields |
+| `value_offset`, `value_kws` | Control annotation position and text styling |
+| `color`, `marker`, `markersize` | Control point-estimate and interval appearance |
+| `ax` | Draw into an existing Matplotlib Axes |
+| `style` | Apply a registered journal style for this call |
+
+Additional keyword arguments are forwarded to `Axes.errorbar`. Reference-line
+and grid styling can be customized with `refline_kws` and `grid_kws`.
 
 ---
 
@@ -837,6 +891,7 @@ fig.savefig("tracks.png", dpi=300, bbox_inches="tight")
 | `qqplot()` | `geneview.gwas` | Q-Q plot for P-values |
 | `qqnorm()` | `geneview.gwas` | Q-Q normal plot |
 | `venn()` | `geneview.baseplot` | Venn diagram (2-6 sets) |
+| `forestplot()` | `geneview.baseplot` | Effect estimates with confidence intervals |
 | `admixtureplot()` | `geneview.popgene` | ADMIXTURE bar plot |
 | `karyoplot()` | `geneview.karyotype` | Chromosome karyotype |
 | `plot_tracks()` | `geneview.genometracks` | Genome track browser |

@@ -1754,6 +1754,155 @@ class TestGeneBodyReadability:
         plt.close("all")
 
 
+class TestGeneBodySizing:
+    """Consistent vertical sizing controls across all gene drawing styles."""
+
+    REGION = GenomicInterval("chr1", 90_000, 200_000)
+
+    def _draw(self, data, **kwargs):
+        kwargs.setdefault("show_id", None)
+        track = GeneRegionTrack(data, **kwargs)
+        axes = plot_tracks([track], region=self.REGION, figsize=(10, 2))
+        return axes[0]
+
+    @staticmethod
+    def _height_data():
+        return pd.DataFrame({
+            "chrom": ["chr1"] * 2,
+            "start": [100_000, 150_000],
+            "end": [100_200, 150_200],
+            "strand": ["*"] * 2,
+            "feature": ["UTR", "CDS"],
+            "transcript_id": ["tx1"] * 2,
+        })
+
+    @staticmethod
+    def _patch_heights(ax):
+        heights = []
+        for patch in ax.patches:
+            if matplotlib.colors.to_hex(patch.get_facecolor()) not in (
+                    "#e89e9d", "#8c8fce"):
+                continue
+            if isinstance(patch, mpatches.Rectangle):
+                heights.append(patch.get_height())
+            else:
+                xy = patch.get_xy()
+                heights.append(np.ptp(xy[:, 1]))
+        return sorted(heights)
+
+    @staticmethod
+    def _height_at(ax, position):
+        heights = []
+        for patch in ax.patches:
+            if matplotlib.colors.to_hex(patch.get_facecolor()) not in (
+                    "#e89e9d", "#8c8fce"):
+                continue
+            if isinstance(patch, mpatches.Rectangle):
+                x0, x1 = patch.get_x(), patch.get_x() + patch.get_width()
+                height = patch.get_height()
+            else:
+                xy = patch.get_xy()
+                x0, x1 = xy[:, 0].min(), xy[:, 0].max()
+                height = np.ptp(xy[:, 1])
+            if x0 <= position <= x1:
+                heights.append(height)
+        assert len(heights) == 1
+        return heights[0]
+
+    @pytest.mark.parametrize("style", ["UCSC", "flybase", "tssarrow", "exonarrows"])
+    def test_gene_body_scale_all_styles(self, style):
+        baseline_ax = self._draw(self._height_data(), style=style)
+        baseline = self._patch_heights(baseline_ax)
+        plt.close("all")
+        scaled_ax = self._draw(
+            self._height_data(), style=style,
+            display_params={"gene_body_scale": 0.5},
+        )
+        scaled = self._patch_heights(scaled_ax)
+        assert len(scaled) == len(baseline) >= 2
+        assert scaled == pytest.approx(np.array(baseline) * 0.5)
+        plt.close("all")
+
+    @pytest.mark.parametrize("style", ["UCSC", "flybase", "tssarrow", "exonarrows"])
+    def test_height_utr_all_styles(self, style):
+        ax = self._draw(
+            self._height_data(), style=style,
+            display_params={"height_utr": 0.25},
+        )
+        utr_height = self._height_at(ax, 100_100)
+        cds_height = self._height_at(ax, 150_100)
+        assert utr_height / cds_height == pytest.approx(0.25)
+        plt.close("all")
+
+    def test_ucsc_defaults_and_available_params_are_compatible(self):
+        from geneview.genometracks import available_display_params
+
+        ax = self._draw(self._height_data())
+        assert self._height_at(ax, 100_100) / self._height_at(ax, 150_100) == \
+            pytest.approx(0.5)
+        params = available_display_params("GeneRegionTrack")
+        assert params["gene_body_scale"] == 1.0
+        assert params["height_utr"] is None
+        plt.close("all")
+
+    def test_scaling_preserves_genomic_widths_and_centres(self):
+        data = TestGeneBodyReadability._two_exon_data()
+        baseline_ax = self._draw(data)
+        baseline = TestGeneBodyReadability._exon_rects(baseline_ax)
+        plt.close("all")
+        scaled_ax = self._draw(
+            data, display_params={"gene_body_scale": 0.35},
+        )
+        scaled = TestGeneBodyReadability._exon_rects(scaled_ax)
+        for before, after in zip(baseline, scaled):
+            assert after.get_x() == pytest.approx(before.get_x())
+            assert after.get_width() == pytest.approx(before.get_width())
+            assert after.get_y() + after.get_height() / 2 == pytest.approx(
+                before.get_y() + before.get_height() / 2
+            )
+            assert after.get_height() == pytest.approx(before.get_height() * 0.35)
+        plt.close("all")
+
+    def test_below_labels_follow_scaled_gene_body(self):
+        data = TestGeneBodyReadability._two_exon_data()
+        baseline_ax = self._draw(
+            data, show_id="gene", display_params={"label_position": "below"},
+        )
+        baseline_y = baseline_ax.texts[0].get_position()[1]
+        plt.close("all")
+        scaled_ax = self._draw(
+            data, show_id="gene",
+            display_params={"label_position": "below", "gene_body_scale": 0.5},
+        )
+        assert scaled_ax.texts[0].get_position()[1] > baseline_y
+        plt.close("all")
+
+    def test_ungrouped_features_use_the_same_height_controls(self):
+        data = self._height_data().drop(columns="transcript_id")
+        baseline_ax = self._draw(data)
+        baseline_cds = self._height_at(baseline_ax, 150_100)
+        plt.close("all")
+        ax = self._draw(
+            data, display_params={"gene_body_scale": 0.5, "height_utr": 0.25},
+        )
+        cds_height = self._height_at(ax, 150_100)
+        assert cds_height == pytest.approx(baseline_cds * 0.5)
+        assert self._height_at(ax, 100_100) / cds_height == pytest.approx(0.25)
+        plt.close("all")
+
+    @pytest.mark.parametrize("params", [
+        {"gene_body_scale": value}
+        for value in (None, 0, -1, np.inf, np.nan, True, "1")
+    ] + [
+        {"height_utr": value}
+        for value in (-0.1, np.inf, np.nan, True, "1")
+    ])
+    def test_rejects_invalid_height_controls(self, params):
+        with pytest.raises(ValueError, match="gene_body_scale|height_utr"):
+            self._draw(self._height_data(), display_params=params)
+        plt.close("all")
+
+
 # =============================================================================
 # Stubs tests
 # =============================================================================
