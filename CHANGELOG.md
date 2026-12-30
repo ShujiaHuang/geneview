@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Unified the license text and package metadata under BSD 3-Clause.
+
 ## [0.10.0] - 2026-12-30
 
 ### Added

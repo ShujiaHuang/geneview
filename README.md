@@ -1088,4 +1088,4 @@ If you use **geneview** in your research, please cite:
 
 ## License
 
-Released under a [GPL-3.0 license](./LICENSE).
+Released under a [BSD 3-Clause license](./LICENSE).

@@ -12,7 +12,7 @@ meta = Namespace(
     __AUTHOR__       = "Shujia Huang",
     __AUTHOR_EMAIL__ = "huangshujia9@gmail.com",
     __URL__          = "https://github.com/ShujiaHuang/geneview",
-    __LICENSE__      = "BSD (3-clause)",
+    __LICENSE__      = "BSD-3-Clause",
     __DOWNLOAD_URL__ = "https://github.com/ShujiaHuang/geneview",
     __VERSION__      = "0.10.0",
 )
